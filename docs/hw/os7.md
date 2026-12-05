@@ -104,6 +104,8 @@ mostly a routine that other games reach through the table. `os7::DOORS` lists th
 | Door | Goes to | What shows it |
 |---|---|---|
 | $003B | $1FFD, random numbers | Aquattack reads $73C8 after it and ANDs it with 7 and 3 |
+| $01B1 | add A (signed) to the word at HL | Rocky - Super Action Boxing moves the pointer into its fighters' scripts at $7204 on by 1, 2, 3 or $FF; the fighters stood still as two small figures without it |
+| $07E8, $08C0 | DE / 8, dots to characters (signed); DE = D x 32 + E, a row and a column to a place in the name table | Linking Logic turns an object's y and x into a row and a column with the first, and those into a place with the second; Rocky adds $18 to D after $08C0, for the name table at $1800 |
 | $0213, $025E | $1FEE and $1FF1, songs | Aquattack: B = $0A, HL its song table; then B = a song, at its RST $20 |
 | $023B | the sound off | five games call it first of all; a guess that harms none |
 | $027F, $0300 | $1F61 and $1FF4, the songs once a frame | Aquattack takes no NMI and calls them in a loop until its song's area holds $FF, song over |

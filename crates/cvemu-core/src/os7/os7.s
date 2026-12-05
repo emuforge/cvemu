@@ -102,6 +102,10 @@ reset:
 ; Our code is between the doors. Every byte that is neither is a RET, so that a call to an address
 ; that no door is at yet returns at once.
 
+; $01B1: add A to the word at HL (helpers.s).
+        .org    0x01B1, 0xC9
+        jp      add_a_to_word
+
 ; $0213: the songs' set-up, B areas and the table at HL. Aquattack: B = $0A, HL = $90EA, a table
 ; of 4-byte entries as Donkey Kong's (at $B22E, before its first songs).
         .org    0x0213, 0xC9
@@ -131,9 +135,14 @@ reset:
         .include "objects.s"
         .include "helpers.s"
 
+
 ; $07C1: Boulder Dash jumps here once, with HL = $07C1, after reading OS7's bytes itself; what it
 ; wants is not known, and a RET lets it go on.
         .org    0x07C1, 0xC9
+
+; $07E8: dots to characters, DE / 8 (helpers.s).
+        .org    0x07E8, 0xC9
+        jp      dots_to_chars
 
 ; $080B: B rows of C names from HL, at row D and column E of the name table. Omega Race writes
 ; its option screen so (at $9245: B = 1, C = the length of each line, D the row, E the column,
@@ -141,6 +150,10 @@ reset:
 ; its lines 21 characters apart.
         .org    0x080B, 0xC9
         jp      put_block
+
+; $08C0: row D and column E to their place in the name table, D x 32 + E (helpers.s).
+        .org    0x08C0, 0xC9
+        jp      chars_to_name
 
         .org    0x0900, 0xC9
 start:

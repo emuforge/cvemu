@@ -135,3 +135,66 @@ mode_2:
         pop     bc
         pop     af
         ret
+
+; $01B1: adds A, signed, to the word at HL; every register kept. Rocky - Super Action Boxing
+; keeps a pointer into its fighters' scripts at $7204 and moves it on with HL = $7204 and A = 1,
+; 2 or 3, the length of the command it has done, and $FF (guess: back one byte, which is what a
+; signed A gives); 165,000 calls in a minute.
+add_a_to_word:
+        push    af
+        push    de
+        ld      e, a
+        ld      d, 0
+        bit     7, a
+        jr      z, 1f
+        dec     d
+1:      ld      a, (hl)
+        add     a, e
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, d
+        ld      (hl), a
+        dec     hl
+        pop     de
+        pop     af
+        ret
+
+; $07E8: DE, a signed number of dots, to a number of characters (DE / 8, rounded down); the rest
+; kept. Linking Logic gives it an object's y and then its x in dots, and makes a row and a column
+; of the name table from the low bytes of what comes back ($81DC, $81F3), which go to $08C0.
+dots_to_chars:
+        push    af
+        ld      a, 3
+1:      sra     d
+        rr      e
+        dec     a
+        jr      nz, 1b
+        pop     af
+        ret
+
+; $08C0: DE = D x 32 + E, the place of row D and column E in the name table, D and E signed; the
+; rest kept. Linking Logic adds it to its playfield's place, and Rocky adds $1800 (the name table)
+; to it, adding $18 to D after the call ($A76B).
+chars_to_name:
+        push    af
+        push    hl
+        ld      l, d
+        ld      h, 0
+        bit     7, d
+        jr      z, 1f
+        dec     h
+1:      add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      d, 0
+        bit     7, e
+        jr      z, 2f
+        dec     d
+2:      add     hl, de
+        ex      de, hl
+        pop     hl
+        pop     af
+        ret
