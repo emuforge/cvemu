@@ -92,6 +92,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1F76 | both controllers into $73EE-$73F1: the sticks, then the keypads, as $1F79 gives them | 37 games; Pitfall! tests $73EE AND $0F, others $73EE/$73EF AND $40 and the keypads' low 4 bits against $0F |
 | $1F61, $1FD6, $1FEE, $1FF1, $1FF4 | songs, below | Donkey Kong's 13 songs; 85 to 128 games call these |
 | $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
+| $1FA9, $1FAC | to video memory and back, with arguments after the CALL: the buffer (its address), the place in video memory, how many bytes | Zaxxon: $0000 and $8002 (its sprite table at $702B), $712B (holding $1B00), and $C3E1, the two bytes after the words, $0080; it goes on at the RET at $C3E0, and went back to its options while this was a RET |
 
 ## Doors: addresses inside OS7 that games call
 
@@ -207,5 +208,5 @@ death (12, 13) so; how it sounds against the video is still to be heard.
 ## Not written yet
 
 - The kinds of objects that Donkey Kong does not have, $1F73 (enlarge, Montezuma's Revenge),
-  $1F88, $1F8E, $1F97, $1FA9 (Zaxxon, after its option screen), $1FAC, and the three doors
+  $1F88, $1F8E, $1F97, and the three doors
   above that are still RETs.

@@ -92,6 +92,14 @@ args_ba:  .byte 2, 1, 0x80
 ; item, the count (18 items of 4 bytes); which of the three zeros is the first item is a guess.
 args_put: .byte 5, 1, 1, 1, 0x80, 2
 
+; $1FA9 and $1FAC: (the buffer, its address; the place in video memory, a word; how many bytes,
+; a word), to video memory and back, as $1FDF and $1FE2. Zaxxon calls $1FA9 once as its game
+; starts ($C3D5), with $0000 and $8002 (the word there is its sprite table, $702B, which it has
+; filled with $C8, sprites below the screen), $712B (holding $1B00, the sprites in video memory)
+; and $C3E1, the two bytes right after the four words, $0080: the whole table. It goes on at
+; $C3E0, a RET. While this was a RET, the words ran as code and it went back to its options.
+args_vram: .byte 3, 0x80, 2, 2
+
 ; $1F64: (the object, a word; whether to load its graphics, a byte). Donkey Kong: $7203, which
 ; holds $B673, an object, and $B487, which holds 1 ($B47F).
 p_activate:
@@ -211,3 +219,21 @@ p_play_it:
         ld      a, (param)
         ld      b, a
         jp      play_it
+
+; $1FA9 (args_vram above).
+p_write_vram:
+        ld      hl, args_vram
+        call    pascal_args
+        ld      hl, (param)
+        ld      de, (param+2)
+        ld      bc, (param+4)
+        jp      write_vram
+
+; $1FAC (args_vram above).
+p_read_vram:
+        ld      hl, args_vram
+        call    pascal_args
+        ld      hl, (param)
+        ld      de, (param+2)
+        ld      bc, (param+4)
+        jp      read_vram

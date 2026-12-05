@@ -1051,12 +1051,8 @@ write_vram:
         jp      p_request_signal; $1FA0
         jp      p_test_signal   ; $1FA3
         jp      p_write_register; $1FA6
-        ret                     ; $1FA9: not written yet
-        nop
-        nop
-        ret                     ; $1FAC: not written yet
-        nop
-        nop
+        jp      p_write_vram    ; $1FA9
+        jp      p_read_vram    ; $1FAC
         jp      p_init_writer   ; $1FAF
         jp      p_sound_init    ; $1FB2
         jp      p_play_it       ; $1FB5
