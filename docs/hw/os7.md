@@ -43,6 +43,14 @@ calls may keep nothing of its own there, as its stack runs over it: ours of $1F6
 $1F70 lost Super Cobra its picture while it kept its table and count at $73BA, and now keeps them
 on the caller's stack.
 
+## At power on
+
+Coleco's OS7 shows a title screen before every game, and ours shows none (the owner's decision).
+A game finds the VDP as that screen left it: Destructor never sets registers 2 to 6, and wrote its
+option screen over its patterns at $0000 while they were 0. Ours sets the tables where $1F85 puts
+them (names $1800, patterns $0000, colours $2000, sprite attributes $1B00, sprite patterns $3800)
+with the display off; that the title leaves them there is a guess.
+
 ## Arguments after the CALL
 
 The entries from $1F64 to $1FB5 take their arguments after the CALL: one word for each, the

@@ -151,6 +151,12 @@ start:
 1:      ld      (hl), 0
         inc     hl
         djnz    1b
+        ; The VDP's tables where mode I has them ($1F85), the display off. Coleco's title screen
+        ; comes before every game and leaves the VDP set up, and ours has none: Destructor never
+        ; writes registers 2 to 6, and wrote its option screen at $0000 over its patterns while
+        ; they stayed 0. Where the title leaves them is a guess, the places that 72 games give
+        ; $1F85.
+        call    mode_1
         ; The cartridge's signature, either way round.
         ld      hl, (0x8000)
         ld      de, 0x55AA              ; $AA at $8000, $55 at $8001
