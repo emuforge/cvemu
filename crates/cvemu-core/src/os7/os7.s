@@ -102,9 +102,6 @@ reset:
 ; Our code is between the doors. Every byte that is neither is a RET, so that a call to an address
 ; that no door is at yet returns at once.
 
-        .org    0x0070, 0xC9
-        .include "enlarge.s"
-
 ; $01B1: add A to the word at HL (helpers.s).
         .org    0x01B1, 0xC9
         jp      add_a_to_word
@@ -933,6 +930,13 @@ write_vram:
         ret
 
         .include "sound.s"
+
+; $1F73's code, after the songs and before the font. It was at $0070 at first, and The Heist,
+; which calls nothing in OS7, stopped before its title unless $0100, $0101 or $0102 was a RET
+; again (probably a return into OS7 that the tracer does not show); so the low addresses stay
+; RETs where no game is known to need anything.
+        .org    0x1480, 0xC9
+        .include "enlarge.s"
         .include "font.s"
 
 ; $18A3: an empty list of characters. Antarctic Adventure, Cabbage Patch Kids, BC's Quest for Tires

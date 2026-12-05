@@ -12,8 +12,8 @@ guess** (the owner's decision, 2026-12-05): what a routine is for, or where a va
 is kept only when a game bears it out in our tools, and the comment says what the game shows.
 
 It is Z80 assembly in `crates/cvemu-core/src/os7/`: `os7.s`, with `objects.s` and `helpers.s`
-(from $0303), `video.s` and `pascal.s` (after os7.s's own, from $0900), `sound.s` and `font.s`
-included, assembled by `tools/os7.sh` (binutils for the Z80) to `os7.bin`, which is committed.
+(from $0303), `video.s` and `pascal.s` (after os7.s's own, from $0900), `sound.s`, `enlarge.s`
+(from $1480) and `font.s` included, assembled by `tools/os7.sh` (binutils for the Z80) to `os7.bin`, which is committed.
 Our code goes between the doors below, and every other byte is a RET. `tools/font.py` makes its
 font.
 
@@ -145,6 +145,12 @@ $07C1, $1105 and $1AE1 are still RETs: Boulder Dash jumps to $07C1 once, Blockad
 $1105 once at its start, and the ColecoVision Monitor Test calls $1AE1; what they want is not
 known.
 
+**Where our code goes matters too.** The Heist calls nothing in OS7 that the tracer sees, and yet it
+stopped before its title when $1F73's code was put at $0070 to $0157: with $0100 to $0102 RETs
+again, it goes on. So code goes after the songs ($1480 on), and the low addresses that no game is
+known to need stay RETs. Before a routine is moved, its old and new places are compared on many
+games (`tools/os7-compare.sh`).
+
 **Boulder Dash takes its random numbers from OS7's own bytes:** each time, it adds the bytes at
 two pointers that walk through $0000-$10FF ($925E). It uncovers each cave in a random order, in a
 loop that takes no frames until a number fits, so what it does changes with any change to our
@@ -203,18 +209,6 @@ buffer ends at $701F and its controller map starts at $702B, as do five others')
 areas on one channel sounds is a guess (the first in the table). Donkey Kong plays its intro
 (songs 5 and 6), its tune under the game (1), steps (4 and 8 in turn), jumps (11) and its
 death (12, 13) so; how it sounds against the video is still to be heard.
-
-## How Donkey Kong was made to run (2026-12-05)
-
-- Before: the option screen, then the barrel board for a few frames, the stack climbing 2 bytes
-  at each call of $1FA3, and back to the option screen. A brute-force search over candidate
-  routines was planned.
-- The cartridge's code at the calls showed why: words after the CALL ($1FA3, then $70C1, which
-  runs as `POP BC` after a RET). With those read as arguments, the board stayed up and the game
-  ran its loop, and none of the other routines needed a search: each table that Donkey Kong
-  hands OS7 shows its layout in its bytes (objects, sprites, the write queue, songs).
-- A savestate of the second board, garbled, led through `cvemu-dev --state` to the objects'
-  frame above.
 
 ## Not written yet
 

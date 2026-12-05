@@ -1,4 +1,4 @@
-; cvemu's own OS7: $1F73, items made twice as large, from $0070 (included by os7.s).
+; cvemu's own OS7: $1F73, items made twice as large, from $1480 (included by os7.s).
 ;
 ; This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
 ; the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
