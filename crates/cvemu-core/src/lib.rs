@@ -1,0 +1,210 @@
+//! The ColecoVision as a library.
+//!
+//! Every mode of the one binary (standalone, `--core`, the C API and libretro)
+//! uses it through emuforge's own interface, and so do the lab and the tests.
+//! The core has no window, sound device, gamepad, clock or file dialog: a mode
+//! gives it input and shows what it makes. The same settings, game and input
+//! give the same output on every machine.
+//!
+//! It is our own implementation from public documentation and tests (`ATTRIBUTION.md`). The chips
+//! are crates that know no console: `forge-z80`, `forge-tms9918` and `forge-sn76489`. The
+//! console's own program is ours too ([`os7`]): a game is all that a player needs.
+#![forbid(unsafe_code)]
+
+pub mod bus;
+pub mod cartridge;
+pub mod controller;
+pub mod lab;
+pub mod os7;
+
+use forge_sn76489::{DIVIDER, Kind, Psg};
+use forge_state::{StateIo, Stateful};
+use forge_tms9918::{LINE, Picture, Vdp};
+use forge_z80::Cpu;
+
+pub use cartridge::{Board, Cartridge, Error};
+pub use forge_tms9918::{Video, palette};
+
+use crate::bus::{Bus, VDP_CLOCKS};
+
+/// What has to be the same for two runs to be the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// NTSC (TMS9928A) or PAL (TMS9929A).
+    pub video: Video,
+    /// What every byte of RAM holds when the console is turned on. No document read so far says
+    /// (guess: 0).
+    pub ram_fill: u8,
+}
+
+/// The VDP's crystal, which the Z80's and the sound chip's clock is a third of, in Hz. SOURCE?
+pub const CRYSTAL: f64 = 10_738_635.0;
+
+/// A console that is on, with a game.
+///
+/// The same game, settings and buttons always give the same pictures and sound.
+#[derive(Clone, Debug)]
+pub struct Console {
+    cpu: Cpu,
+    bus: Bus,
+    settings: Settings,
+}
+
+impl Console {
+    /// Samples of sound a second, for each side.
+    pub const SOUND_RATE: f64 = CRYSTAL / VDP_CLOCKS as f64 / DIVIDER as f64;
+
+    /// Turns the console on with a game's file.
+    ///
+    /// # Errors
+    /// The file is no cartridge of this console.
+    pub fn load(file: &[u8], settings: &Settings) -> Result<Self, Error> {
+        Ok(Self::with_cartridge(Cartridge::load(file)?, settings))
+    }
+
+    /// Turns the console on with a cartridge that is loaded already.
+    #[must_use]
+    pub fn with_cartridge(cartridge: Cartridge, settings: &Settings) -> Self {
+        let vdp = Vdp::new(settings.video);
+        let bus = Bus::new(cartridge, vdp, Psg::new(Kind::Ti), settings.ram_fill);
+        Self { cpu: Cpu::new(), bus, settings: *settings }
+    }
+
+    /// The cartridge.
+    #[must_use]
+    pub fn cartridge(&self) -> &Cartridge {
+        &self.bus.cartridge
+    }
+
+    /// The settings it was turned on with.
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
+    /// Runs until the next picture is finished, at the start of V-blank. The buttons of both
+    /// controllers are as in [`controller::button`]. The sound is what is made from now until
+    /// then.
+    pub fn run_frame(&mut self, held: [u32; 2]) {
+        self.bus.psg.clear();
+        self.bus.controllers.set(held);
+        let until = self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS);
+        self.cpu.run(&mut self.bus, until);
+        let now = self.cpu.cycles();
+        self.bus.vdp.run_to(now * VDP_CLOCKS);
+        self.bus.psg.run_to(now);
+    }
+
+    /// The last picture, as colour numbers for [`palette`].
+    #[must_use]
+    pub fn picture(&self) -> Picture<'_> {
+        self.bus.vdp.picture()
+    }
+
+    /// The console's 1 KB of RAM, for tools that compare runs.
+    #[must_use]
+    pub fn ram(&self) -> &[u8] {
+        &self.bus.ram
+    }
+
+    /// The sound of the last frame: left and right in turn.
+    #[must_use]
+    pub fn sound(&self) -> &[i16] {
+        self.bus.psg.samples()
+    }
+
+    /// Frames a second: the crystal over a frame's input clocks.
+    #[must_use]
+    pub fn frame_rate(&self) -> f64 {
+        CRYSTAL / (LINE * self.bus.vdp.lines()) as f64
+    }
+
+    /// The reset button: the Z80's `/RESET`. SOURCE?
+    pub fn reset(&mut self) {
+        self.cpu.reset();
+    }
+
+    /// The whole state.
+    pub fn save_state(&mut self) -> Vec<u8> {
+        let mut io = StateIo::save();
+        self.state(&mut io);
+        io.into_bytes()
+    }
+
+    /// Goes on from a state of the same game. One that cannot be used changes nothing.
+    ///
+    /// # Errors
+    /// Why it cannot be used.
+    pub fn load_state(&mut self, state: &[u8]) -> Result<(), String> {
+        if forge_state::check(state)? != [*b"CVCO"] {
+            return Err("this is not a state of this console".into());
+        }
+        let mut loaded = self.clone();
+        let mut io = StateIo::load(state.to_vec());
+        loaded.state(&mut io);
+        if let Some(why) = io.failed() {
+            return Err(why.to_owned());
+        }
+        *self = loaded;
+        Ok(())
+    }
+}
+
+impl Stateful for Console {
+    fn state(&mut self, io: &mut StateIo) {
+        io.section(*b"CVCO", 1, |io, _| {
+            self.cpu.state(io);
+            self.bus.state(io);
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cartridge whose program counts the NMIs in the first byte of RAM, as the VDP's frame
+    /// interrupt makes them. Its start is at $8000 and its NMI handler at $8100: the bus is
+    /// tested here, and not what OS7 passes on.
+    fn counting() -> Console {
+        let mut rom = vec![0; 0x8000];
+        // LD A,$E0; OUT ($BF),A; LD A,$81; OUT ($BF),A: register 1 with the display and IE on.
+        // Then HALT, and JR back to it.
+        rom[..10].copy_from_slice(&[0x3E, 0xE0, 0xD3, 0xBF, 0x3E, 0x81, 0xD3, 0xBF, 0x76, 0x18]);
+        rom[10] = 0xFD;
+        // At $8100: PUSH AF; IN A,($BF); LD A,($6000); INC A; LD ($6000),A; POP AF; RETN.
+        rom[0x100..0x10E].copy_from_slice(&[
+            0xF5, 0xDB, 0xBF, 0x3A, 0x00, 0x60, 0x3C, 0x32, 0x00, 0x60, 0xF1, 0xED, 0x45, 0x00,
+        ]);
+        let mut console = Console::load(&rom, &Settings::default()).expect("a cartridge");
+        console.cpu.pc = 0x8000;
+        console.cpu.sp = 0x7400;
+        console
+    }
+
+    #[test]
+    fn each_frame_interrupt_is_one_nmi() {
+        let mut cv = counting();
+        // The handler is at $8100, and not at $0066, where OS7 is.
+        cv.bus.os7 = Box::leak(Box::new({
+            let mut os7 = [0; 0x2000];
+            os7[0x66..0x69].copy_from_slice(&[0xC3, 0x00, 0x81]);
+            os7
+        }));
+        for frame in 1..=10 {
+            cv.run_frame([0; 2]);
+            assert_eq!(cv.bus.ram[0], frame - 1, "frame {frame}: the last one's comes after");
+        }
+    }
+
+    /// When this fails, what is in a state changed: give the section that changed (`CVCO`, or the
+    /// bus's `CVBS`) a new version, and still read the one before. The chips' layouts are forge's,
+    /// and are part of it.
+    #[test]
+    fn the_layout_of_a_state_is_cvco_1_with_cvbs_1() {
+        let mut cv = counting();
+        let mut io = StateIo::probe();
+        cv.state(&mut io);
+        assert_eq!(io.shape_hash(), 13637087035875511056, "{}", io.shape());
+    }
+}
