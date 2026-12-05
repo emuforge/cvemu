@@ -70,7 +70,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | reset | silence the sound chip, clear $73B9-$73FF, stack at $73B9, jump to the address at $800A if the cartridge starts with $AA55 or $55AA. No title screen (the owner's decision) | 199 of 200 cartridges start so; games that set their own stack put it under $73B9 |
 | $0008-$0038, $0066 | jump to the cartridge's slots at $800C, $800F ... $801E (INT) and $8021 (NMI) | each slot holds a JP, RET or RETI in the cartridges |
 | $006A, $006C | words pointing at the font's "A" and "0" | about 30 games read them and copy 26 or 10 characters from there |
-| $15A3-$18A2 | our font, ASCII $20-$7F, 8 bytes each | games copy digits from $1623, "A" from $16AB, space from $15A3 |
+| $15A3-$18A2 | our font, ASCII $20-$7F, 8 bytes each; the small letters stand on row 5, with g, j, p, q and y below it | games copy digits from $1623, "A" from $16AB, space from $15A3; Activision Decathlon copies characters $23 to $79 back from video memory over its own variables, and runs only when row 6 of "w" and "x" is empty |
 | $1FD9 | write C to VDP register B | values that fit each register |
 | $1FDF, $1FE2 | copy BC bytes from HL to video memory at DE, and back | table addresses and lengths |
 | $1F82 | fill DE bytes of video memory from HL with A | HL=0, DE=$4000, A=0 first in 111 games |
