@@ -107,6 +107,7 @@ impl Console {
         self.bus.psg.clear();
         self.bus.controllers.set(held);
         self.bus.os7_reads = Some(Vec::new());
+        self.bus.ram_writes.get_or_insert_with(|| Box::new([0; 0x400]));
         let until = self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS);
         while self.cpu.cycles() < until {
             let from = self.cpu.pc;
@@ -132,6 +133,19 @@ impl Console {
         let now = self.cpu.cycles();
         self.bus.vdp.run_to(now * VDP_CLOCKS);
         self.bus.psg.run_to(now);
+    }
+
+    /// **For developers:** runs this OS7 in place of ours, to try what a routine has to do
+    /// (`cvemu-dev --patch`). No player's build calls it.
+    pub fn set_os7(&mut self, os7: &'static [u8; 0x2000]) {
+        self.bus.os7 = os7;
+    }
+
+    /// **For developers:** how often each byte of RAM was written in all the frames that
+    /// [`Console::run_frame_traced`] ran, from $6000 (and the same again up to $7FFF).
+    #[must_use]
+    pub fn ram_writes(&self) -> Option<&[u32; 0x400]> {
+        self.bus.ram_writes.as_deref()
     }
 
     /// The last picture, as colour numbers for [`palette`].

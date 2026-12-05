@@ -7,6 +7,13 @@
 ; ATTRIBUTION.md names. Coleco's ROM, and any listing or disassembly of it, is never used.
 ; docs/hw/os7.md says what each part rests on. tools/os7.sh assembles this to os7.bin.
 
+; OS7's own variables. Games set their stack just under $73B9 (SP $73B5, $73B3 and $73AF in
+; cvemu-dev os7's logs), and fewer of them write above it: that is OS7's room. Where in it each
+; variable is, is ours (guess: whether games read the real OS7's variables is not known yet).
+tables  =       0x73C3                  ; 5 words: each VDP table's address, by number
+reg0    =       0x73CD                  ; what was last written to VDP register 0
+reg1    =       0x73CE                  ; and to register 1
+
         .org    0x0000
 
 ; ---------------------------------------------------------------------------------------------
@@ -82,12 +89,175 @@ run:
 ; calls, cvemu-dev os7). The VDP's control port takes the value, then $80 + the register (TI's
 ; TMS9918A data manual, section 2.2).
 write_register:
+        ld      a, b
+        or      a
+        jr      nz, 1f
         ld      a, c
+        ld      (reg0), a
+1:      dec     a
+        jr      nz, 2f
+        ld      a, c
+        ld      (reg1), a
+2:      ld      a, c
         out     (0xBF), a
         ld      a, b
         or      0x80
         out     (0xBF), a
         ret
+
+; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
+; (or $3FFF) and A=0, to clear all 16 KB, and with other spans later (cvemu-dev os7: 111 games).
+fill_vram:
+        ld      c, a
+        ld      a, l
+        out     (0xBF), a
+        ld      a, h
+        and     0x3F
+        or      0x40
+        out     (0xBF), a
+        ld      a, d
+        or      e
+        ret     z
+1:      ld      a, c
+        out     (0xBE), a
+        dec     de
+        ld      a, d
+        or      e
+        jr      nz, 1b
+        ret
+
+; Sets where VDP table A is in video memory to HL. The addresses that games give each number
+; tell the tables apart (cvemu-dev os7, 61 games): 0 the sprite attributes ($1B00, $1F00, $3F80:
+; steps of $80), 1 the sprite patterns ($3800: steps of $800), 2 the names ($1800: steps of $400),
+; 3 the patterns ($0000, $2000) and 4 the colours ($2000, $2340: steps of $40). Each goes to its
+; register, as TI's data manual (section 2.2) divides it: 5, 6, 2, 4 and 3. In graphics mode II
+; (register 0's M3 bit), the pattern and colour registers' low bits are masks, and all of them are
+; set, so that the tables are whole (TI, section 2.4.3; that OS7 sets them so is a guess).
+set_table:
+        push    hl
+        ld      c, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, tables
+        add     hl, de
+        pop     de                      ; DE = the address
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        ex      de, hl                  ; HL = the address
+        ld      a, c
+        or      a
+        jr      nz, 1f
+        ; Sprite attributes: register 5 = HL / $80.
+        add     hl, hl
+        ld      c, h
+        ld      b, 5
+        jp      write_register
+1:      dec     a
+        jr      nz, 2f
+        ; Sprite patterns: register 6 = HL / $800.
+        ld      a, h
+        rrca
+        rrca
+        rrca
+        and     0x07
+        ld      c, a
+        ld      b, 6
+        jp      write_register
+2:      dec     a
+        jr      nz, 3f
+        ; Names: register 2 = HL / $400.
+        ld      a, h
+        rrca
+        rrca
+        and     0x0F
+        ld      c, a
+        ld      b, 2
+        jp      write_register
+3:      dec     a
+        jr      nz, 4f
+        ; Patterns: register 4 = HL / $800, with the masks in mode II.
+        ld      a, h
+        rrca
+        rrca
+        rrca
+        and     0x07
+        ld      c, a
+        ld      a, (reg0)
+        and     0x02
+        jr      z, 31f
+        ld      a, c
+        or      0x03
+        ld      c, a
+31:     ld      b, 4
+        jp      write_register
+4:      ; Colours: register 3 = HL / $40, with the masks in mode II.
+        add     hl, hl
+        add     hl, hl
+        ld      c, h
+        ld      a, (reg0)
+        and     0x02
+        jr      z, 41f
+        ld      a, c
+        or      0x7F
+        ld      c, a
+41:     ld      b, 3
+        jp      write_register
+
+; Copies IY items of VDP table A, from number DE on, from HL. Games call it with A a table's
+; number (as set_table), DE a small number and HL their data: Antarctic Adventure and BC's Quest
+; for Tires copy one item (IY=1) at a time, numbers $60 and up, of table 3 (cvemu-dev os7, 43
+; games). An item is as long as that table's entries (TI, section 2.4): 4 bytes of sprite
+; attributes, 8 of a sprite's or a character's pattern, 1 name, and 8 colours in mode II or 1 in
+; the other modes (guess: each byte of the colour table then serves 8 characters, so that an item
+; may be one of those bytes).
+put_table:
+        push    hl                      ; the data
+        ld      b, a                    ; the table
+        ld      c, 4
+        or      a
+        jr      z, 1f
+        ld      c, 1
+        cp      2
+        jr      z, 1f
+        ld      c, 8
+        cp      4
+        jr      nz, 1f
+        ld      a, (reg0)
+        and     0x02
+        jr      nz, 1f
+        ld      c, 1
+1:      ld      hl, 0                   ; HL = the first number × the size
+        ld      a, c
+2:      add     hl, de
+        dec     a
+        jr      nz, 2b
+        push    hl
+        ld      a, b                    ; + the table's address
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, tables
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        pop     hl
+        add     hl, de
+        push    hl                      ; the address in video memory
+        push    iy                      ; BC = the count × the size
+        pop     de
+        ld      hl, 0
+        ld      a, c
+3:      add     hl, de
+        dec     a
+        jr      nz, 3b
+        ld      b, h
+        ld      c, l
+        pop     de
+        pop     hl
+        jp      write_vram
 
 ; Copies BC bytes from HL to video memory at DE. Games call it with HL in the cartridge, DE at the
 ; places where the VDP's tables go ($2000, $2800, $3000) and BC a table's length ($800, $80, $30)
@@ -150,9 +320,7 @@ write_vram:
         ret                     ; $1F7F: not written yet
         nop
         nop
-        ret                     ; $1F82: not written yet
-        nop
-        nop
+        jp      fill_vram       ; $1F82
         ret                     ; $1F85: not written yet
         nop
         nop
@@ -204,15 +372,11 @@ write_vram:
         ret                     ; $1FB5: not written yet
         nop
         nop
-        ret                     ; $1FB8: not written yet
-        nop
-        nop
+        jp      set_table       ; $1FB8
         ret                     ; $1FBB: not written yet
         nop
         nop
-        ret                     ; $1FBE: not written yet
-        nop
-        nop
+        jp      put_table       ; $1FBE
         ret                     ; $1FC1: not written yet
         nop
         nop

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=cvemu
+Comment=ColecoVision emulator
+Exec=cvemu %f
+Icon=cvemu
+Terminal=false
+Categories=Game;Emulator;

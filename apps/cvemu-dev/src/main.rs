@@ -24,7 +24,8 @@ usage: cvemu-dev COMMAND GAME [options]
   os7      what the game asks of OS7: each address in $0000-$1FFF that it calls or jumps to,
            how often, from where and with which registers, and what it reads there as data.
            OS7 runs as it is, but an address outside its table of entries that has nothing
-           there yet returns at once (as a RET), so the game goes on (docs/hw/os7.md)
+           there yet returns at once (as a RET), so the game goes on (docs/hw/os7.md).
+           --calls N first prints the first N entries in the order that they came
 
 forge's tools/builds.py uses run, verify, core and reload to compare two builds.
 
@@ -34,6 +35,8 @@ forge's tools/builds.py uses run, verify, core and reload to compare two builds.
   --plays         buttons: keypad 1 and the left fire button at first, then mostly right, with
                   both fire buttons now and then
   --pal           the PAL machine
+  --patch A=HEX   writes these bytes into a copy of our OS7 at A (hex), to try what a routine
+                  has to do: 1FEB=3E01C9 makes $1FEB return A=1. Several, with commas
 
 It ends with status 3 when the core refuses the game.
 ";
@@ -142,7 +145,7 @@ struct Calls {
 
 /// `os7`: runs `frames` frames, answering an entry where OS7 has nothing with a return, and prints
 /// what was asked.
-fn os7(console: &mut Console, frames: usize, play: bool) {
+fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
     let mut entries: BTreeMap<u16, Calls> = BTreeMap::new();
     let mut reads: BTreeMap<u16, Calls> = BTreeMap::new();
     for frame in 1..=frames {
@@ -155,6 +158,10 @@ fn os7(console: &mut Console, frames: usize, play: bool) {
                 }
                 calls.count += 1;
                 *calls.from.entry(from).or_default() += 1;
+                if in_order > 0 {
+                    in_order -= 1;
+                    println!("frame {frame:>4} {from:04X} -> {:04X} {}", cpu.pc, registers(cpu));
+                }
                 if calls.samples.len() < 4 {
                     calls.samples.push(format!(
                         "frame {frame} from {from:04X}: {} stack {:02X}{:02X} {:02X}{:02X}",
@@ -203,6 +210,20 @@ fn os7(console: &mut Console, frames: usize, play: bool) {
     };
     print("call", &entries);
     print("read", &reads);
+    if let Some(writes) = console.ram_writes() {
+        let written: Vec<String> = writes
+            .chunks(16)
+            .enumerate()
+            .map(|(row, w)| {
+                format!(
+                    "{:03X}:{}",
+                    row * 16,
+                    w.iter().map(|&n| if n > 0 { '#' } else { '.' }).collect::<String>()
+                )
+            })
+            .collect();
+        println!("ram {}", written.join(" "));
+    }
 }
 
 fn write_ppm(console: &Console, path: &Path) -> Result<(), String> {
@@ -246,6 +267,30 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
+    if let Some(patches) = value("--patch") {
+        let mut os7 = cvemu_core::os7::OS7;
+        for patch in patches.split(',') {
+            let Some((at, bytes)) = patch.split_once('=') else {
+                eprintln!("--patch takes ADDRESS=BYTES");
+                return ExitCode::from(2);
+            };
+            let at = usize::from_str_radix(at, 16).unwrap_or(usize::MAX);
+            let bytes: Option<Vec<u8>> = (0..bytes.len())
+                .step_by(2)
+                .map(|i| bytes.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
+                .collect();
+            match bytes {
+                Some(bytes) if at + bytes.len() <= os7.len() => {
+                    os7[at..at + bytes.len()].copy_from_slice(&bytes);
+                }
+                _ => {
+                    eprintln!("--patch {patch} does not fit");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        console.set_os7(Box::leak(Box::new(os7)));
+    }
     let step = |console: &mut Console, frame: usize| {
         let held = if has("--plays") { plays(frame) } else { 0 };
         console.run_frame([held, 0]);
@@ -286,7 +331,8 @@ fn main() -> ExitCode {
             };
         }
         "os7" => {
-            os7(&mut console, frames, has("--plays"));
+            let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
+            os7(&mut console, frames, has("--plays"), calls);
             return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}

@@ -47,6 +47,8 @@ pub struct Bus {
     /// For developers ([`crate::Console::run_frame_traced`]): the addresses in OS7 that were
     /// read as data, and not fetched as code, since this was last emptied. `None` in a normal run.
     pub(crate) os7_reads: Option<Vec<u16>>,
+    /// For developers: how often each byte of RAM was written while tracing.
+    pub(crate) ram_writes: Option<Box<[u32; 0x400]>>,
 }
 
 impl Bus {
@@ -62,6 +64,7 @@ impl Bus {
             nmi_low: false,
             nmi_fell: false,
             os7_reads: None,
+            ram_writes: None,
         }
     }
 
@@ -112,7 +115,12 @@ impl forge_z80::Bus for Bus {
 
     fn write(&mut self, address: u16, value: u8, _at: u64) {
         match address >> 13 {
-            3 => self.ram[usize::from(address) & 0x3FF] = value,
+            3 => {
+                self.ram[usize::from(address) & 0x3FF] = value;
+                if let Some(writes) = &mut self.ram_writes {
+                    writes[usize::from(address) & 0x3FF] += 1;
+                }
+            }
             4.. => {
                 self.cartridge.access(address);
             }
