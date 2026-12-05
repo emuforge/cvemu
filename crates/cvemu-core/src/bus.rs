@@ -44,6 +44,9 @@ pub struct Bus {
     nmi_low: bool,
     /// Whether it fell since the CPU last asked ([`forge_z80::Bus::nmi`]).
     nmi_fell: bool,
+    /// For developers ([`crate::Console::run_frame_traced`]): the addresses in OS7 that were
+    /// read as data, and not fetched as code, since this was last emptied. `None` in a normal run.
+    pub(crate) os7_reads: Option<Vec<u16>>,
 }
 
 impl Bus {
@@ -58,6 +61,7 @@ impl Bus {
             controllers: Controllers::default(),
             nmi_low: false,
             nmi_fell: false,
+            os7_reads: None,
         }
     }
 
@@ -69,7 +73,7 @@ impl Bus {
         self.nmi_low = low;
     }
 
-    fn memory(&self, address: u16) -> u8 {
+    pub(crate) fn memory(&self, address: u16) -> u8 {
         match address >> 13 {
             0 => self.os7[usize::from(address)],
             1..=2 => OPEN_BUS,
@@ -87,9 +91,21 @@ impl Bus {
 }
 
 impl forge_z80::Bus for Bus {
+    fn fetch(&mut self, address: u16, _at: u64) -> u8 {
+        if address >= 0x8000 {
+            return self.cartridge.access(address);
+        }
+        self.memory(address)
+    }
+
     fn read(&mut self, address: u16, _at: u64) -> u8 {
         if address >= 0x8000 {
             return self.cartridge.access(address);
+        }
+        if address < 0x2000
+            && let Some(reads) = &mut self.os7_reads
+        {
+            reads.push(address);
         }
         self.memory(address)
     }

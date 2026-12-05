@@ -7,7 +7,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use cvemu_core::controller::button;
-use cvemu_core::{Console, Settings, Video, palette};
+use std::collections::BTreeMap;
+
+use cvemu_core::{Console, Cpu, Seen, Settings, Trace, Video, palette};
 use forge_app::files;
 
 const USAGE: &str = "\
@@ -19,6 +21,10 @@ usage: cvemu-dev COMMAND GAME [options]
   verify   hashes of each frame's memory, picture, sound and state, 8 bytes each, to --out
   core     a hash of each frame's memory and state, 8 bytes, to --out
   reload   fails unless the game goes on the same after states are loaded in the middle
+  os7      what the game asks of OS7: each address in $0000-$1FFF that it calls or jumps to,
+           how often, from where and with which registers, and what it reads there as data.
+           OS7 runs as it is, but an address outside its table of entries that has nothing
+           there yet returns at once (as a RET), so the game goes on (docs/hw/os7.md)
 
 forge's tools/builds.py uses run, verify, core and reload to compare two builds.
 
@@ -115,6 +121,90 @@ fn reload(
     Ok(checked)
 }
 
+/// The registers that a call into OS7 can take, as text.
+fn registers(cpu: &Cpu) -> String {
+    format!(
+        "A={:02X} F={:02X} BC={:04X} DE={:04X} HL={:04X} IX={:04X} IY={:04X} SP={:04X}",
+        cpu.a, cpu.f, cpu.bc, cpu.de, cpu.hl, cpu.ix, cpu.iy, cpu.sp
+    )
+}
+
+/// What `os7` gathers for one address of OS7.
+#[derive(Default)]
+struct Calls {
+    count: usize,
+    first_frame: usize,
+    /// Each instruction that went there, and how often.
+    from: BTreeMap<u16, usize>,
+    /// The first few, in full.
+    samples: Vec<String>,
+}
+
+/// `os7`: runs `frames` frames, answering an entry where OS7 has nothing with a return, and prints
+/// what was asked.
+fn os7(console: &mut Console, frames: usize, play: bool) {
+    let mut entries: BTreeMap<u16, Calls> = BTreeMap::new();
+    let mut reads: BTreeMap<u16, Calls> = BTreeMap::new();
+    for frame in 1..=frames {
+        let held = if play { plays(frame) } else { 0 };
+        console.run_frame_traced([held, 0], &mut |trace| match trace {
+            Trace::Entry { from, cpu, stack } => {
+                let calls = entries.entry(cpu.pc).or_default();
+                if calls.count == 0 {
+                    calls.first_frame = frame;
+                }
+                calls.count += 1;
+                *calls.from.entry(from).or_default() += 1;
+                if calls.samples.len() < 4 {
+                    calls.samples.push(format!(
+                        "frame {frame} from {from:04X}: {} stack {:02X}{:02X} {:02X}{:02X}",
+                        registers(cpu),
+                        stack[1],
+                        stack[0],
+                        stack[3],
+                        stack[2]
+                    ));
+                }
+                let written = cpu.pc >= 0x1F61 || cvemu_core::os7::OS7[usize::from(cpu.pc)] != 0;
+                if written { Seen::Go } else { Seen::Return }
+            }
+            Trace::Read { pc, addresses, cpu } => {
+                for &address in addresses {
+                    let calls = reads.entry(address).or_default();
+                    if calls.count == 0 {
+                        calls.first_frame = frame;
+                    }
+                    calls.count += 1;
+                    *calls.from.entry(pc).or_default() += 1;
+                    if calls.samples.len() < 2 {
+                        calls
+                            .samples
+                            .push(format!("frame {frame} at {pc:04X}: {}", registers(cpu)));
+                    }
+                }
+                Seen::Go
+            }
+        });
+    }
+    let print = |kind: &str, map: &BTreeMap<u16, Calls>| {
+        for (address, calls) in map {
+            let from: Vec<String> =
+                calls.from.iter().take(6).map(|(at, n)| format!("{at:04X}x{n}")).collect();
+            println!(
+                "{kind} {address:04X} count {} first {} from {}",
+                calls.count,
+                calls.first_frame,
+                from.join(",")
+            );
+            for sample in &calls.samples {
+                println!("    {sample}");
+            }
+        }
+    };
+    print("call", &entries);
+    print("read", &reads);
+}
+
 fn write_ppm(console: &Console, path: &Path) -> Result<(), String> {
     let picture = console.picture();
     let colours = palette();
@@ -194,6 +284,10 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             };
+        }
+        "os7" => {
+            os7(&mut console, frames, has("--plays"));
+            return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}
         _ => {

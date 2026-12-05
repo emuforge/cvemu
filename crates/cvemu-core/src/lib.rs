@@ -20,7 +20,7 @@ pub mod os7;
 use forge_sn76489::{DIVIDER, Kind, Psg};
 use forge_state::{StateIo, Stateful};
 use forge_tms9918::{LINE, Picture, Vdp};
-use forge_z80::Cpu;
+pub use forge_z80::Cpu;
 
 pub use cartridge::{Board, Cartridge, Error};
 pub use forge_tms9918::{Video, palette};
@@ -95,6 +95,45 @@ impl Console {
         self.bus.psg.run_to(now);
     }
 
+    /// **For developers:** [`Console::run_frame`] one instruction at a time, which tells `seen` of
+    /// every entry into OS7 from the cartridge, and of OS7's bytes that the cartridge reads as
+    /// data. It is how what OS7 has to do is found from outside (`docs/hw/os7.md`). It gives the
+    /// same frame as `run_frame` when `seen` always answers [`Seen::Go`].
+    ///
+    /// An entry is an instruction outside $0000 to $1FFF followed by one inside it, other than
+    /// at the restarts and interrupts that OS7 passes on to the cartridge ($0008 to $0038 in
+    /// steps of 8, and $0066).
+    pub fn run_frame_traced(&mut self, held: [u32; 2], seen: &mut dyn FnMut(Trace<'_>) -> Seen) {
+        self.bus.psg.clear();
+        self.bus.controllers.set(held);
+        self.bus.os7_reads = Some(Vec::new());
+        let until = self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS);
+        while self.cpu.cycles() < until {
+            let from = self.cpu.pc;
+            self.cpu.step(&mut self.bus);
+            let reads = self.bus.os7_reads.take().unwrap_or_default();
+            if from >= 0x2000 && !reads.is_empty() {
+                seen(Trace::Read { pc: from, addresses: &reads, cpu: &self.cpu });
+            }
+            self.bus.os7_reads = Some(Vec::new());
+            let to = self.cpu.pc;
+            let passed_on = to == 0x66 || (to <= 0x38 && to % 8 == 0 && to != 0);
+            if from >= 0x2000 && to < 0x2000 && !passed_on {
+                // Read without choosing a bank.
+                let stack = [0, 1, 2, 3].map(|at| self.bus.memory(self.cpu.sp.wrapping_add(at)));
+                if seen(Trace::Entry { from, cpu: &self.cpu, stack }) == Seen::Return {
+                    // As a RET: the address on the stack.
+                    self.cpu.pc = u16::from_le_bytes([stack[0], stack[1]]);
+                    self.cpu.sp = self.cpu.sp.wrapping_add(2);
+                }
+            }
+        }
+        self.bus.os7_reads = None;
+        let now = self.cpu.cycles();
+        self.bus.vdp.run_to(now * VDP_CLOCKS);
+        self.bus.psg.run_to(now);
+    }
+
     /// The last picture, as colour numbers for [`palette`].
     #[must_use]
     pub fn picture(&self) -> Picture<'_> {
@@ -148,6 +187,39 @@ impl Console {
         *self = loaded;
         Ok(())
     }
+}
+
+/// What [`Console::run_frame_traced`] saw.
+#[derive(Debug)]
+pub enum Trace<'a> {
+    /// The cartridge's instruction at `from` went to `cpu.pc` in OS7. `stack` is the four bytes
+    /// at SP then, where a `CALL` has put its return address.
+    Entry {
+        /// The instruction that went there.
+        from: u16,
+        /// The registers as OS7 gets them.
+        cpu: &'a Cpu,
+        /// The four bytes on the stack.
+        stack: [u8; 4],
+    },
+    /// The cartridge's instruction at `pc` read these bytes of OS7 as data.
+    Read {
+        /// The instruction.
+        pc: u16,
+        /// What it read, in order.
+        addresses: &'a [u16],
+        /// The registers after it.
+        cpu: &'a Cpu,
+    },
+}
+
+/// What [`Console::run_frame_traced`] does after an entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// Run OS7 as it is.
+    Go,
+    /// Return at once, as a `RET` would, without running OS7.
+    Return,
 }
 
 impl Stateful for Console {
