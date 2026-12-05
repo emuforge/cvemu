@@ -70,7 +70,9 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1FC1, $1FC4 | the sprite order 0 to A-1 at the header's $8004; write A sprites from the game's table at $8002 to video memory, in that order when $73C7 is set | headers: $8004 minus $8002 is 4 bytes a sprite (Beamrider 16, Pitstop 32); Donkey Kong 16 at $70D4 and its order of 16 at $70C4, A=$10 in its NMI |
 | $1FE5, $1FE8 | the write queue (A entries at HL); draw what is in it | Donkey Kong: 10 entries at $70A3, 30 bytes before its next variable, $1FE8 once in each NMI, $73C6 set |
 | $1FF7, $1FFA | load an object's graphics (with carry); draw it at its status' frame, x and y | Donkey Kong's objects, below |
-| $1F6A | mirror A's patterns DE on, BC of them, to HL on | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way |
+| $1F6A | mirror A's items DE on, BC of them, to HL on, each 8 x 8 item as it is | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way; Pitfall! mirrors its 16 x 16 sprites two items at a time and swaps their halves itself |
+| $1F85 | graphics mode I, names $1800, patterns $0000, colours $2000, sprite attributes $1B00, sprite patterns $3800, display off | 72 games; after it James Bond 007 fills $10 bytes of colours at $2000 (mode I's table is 32), Evolution ends its sprites at $1B00, Pitfall! loads sprites and names through $1FBE |
+| $1F76 | both controllers into $73EE-$73F1: the sticks, then the keypads, as $1F79 gives them | 37 games; Pitfall! tests $73EE AND $0F, others $73EE/$73EF AND $40 and the keypads' low 4 bits against $0F |
 | $1F61, $1FD6, $1FEE, $1FF1, $1FF4 | songs, below | Donkey Kong's 13 songs; 85 to 128 games call these |
 | $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
 
@@ -112,8 +114,13 @@ knowledge first gave:
   byte), the length in frames, then with bit 0 a sweep of the frequency (frames a step, the
   step) and with bit 1 a sweep of the attenuation (step and count, frames a step): 4, 6, 6 or 8
   bytes. With a sweep of the frequency the length counts steps.
-- Noise: the attenuation and the noise's kind in one byte, then the length (Donkey Kong has
-  none: a guess).
+- Noise is laid out as a tone, with the noise's kind in the low 3 bits of the second byte, where
+  a tone has its frequency's top bits (Pitfall!'s song 2).
+- With a sweep of the frequency the length counts steps: Pitfall!'s song 1 has a length of 8,
+  a step every 5 frames, and a sweep of the attenuation of 9 steps of 5 frames, which ends with
+  the note so (40 frames).
+
+All 12 of Pitfall!'s songs read to their end with these rules too.
 
 Global state is at $7020-$702A: the games that play songs keep that free (Donkey Kong's work
 buffer ends at $701F and its controller map starts at $702B, as do five others'). Which of two
@@ -136,5 +143,5 @@ death (12, 13) so; how it sounds against the video is still to be heard.
 ## Not written yet
 
 - The kinds of objects that Donkey Kong does not have, $1F6D, $1F70, $1F73 (other mirrors and
-  turns), $1F76, $1F7F, $1F85, $1F88, $1F8E, $1F97, $1FA9, $1FAC, and the addresses that a few
+  turns), $1F7F, $1F88, $1F8E, $1F97, $1FA9, $1FAC, and the addresses that a few
   games call directly (`os7::CALLED_DIRECTLY`): Omega Race calls $080B 19 times.

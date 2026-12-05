@@ -8,6 +8,8 @@
 ; songs reads to its end with these rules, which an agent's general knowledge of OS7 first gave
 ; (the owner's decision, 2026-12-05):
 ;
+; All 12 of Pitfall!'s songs read to their end with them too.
+;
 ; - Each note starts with a byte whose bits 6-7 are the channel: 0 noise, 1 to 3 the tones.
 ; - Bit 5 set: a rest of the low 5 bits' frames (Donkey Kong's $A6 between its notes of 6 frames,
 ;   $7C four times, 28 frames each, before song 13's notes).
@@ -19,9 +21,13 @@
 ;   the first step in the high 4 bits; the step, signed), bit 1 a sweep of the attenuation (the
 ;   step in the high 4 bits, signed, and how many in the low 4; frames a step, as before). With a
 ;   sweep of the frequency, the length counts its steps. Donkey Kong's notes are 4, 6, 6 and 8
-;   bytes long so, and all of its steps take one frame each.
-; - Noise has a byte with the attenuation in its high 4 bits and the noise's kind in the low 3,
-;   then the length, then a sweep of the attenuation with bit 1 (guess: Donkey Kong has none).
+;   bytes long so, and all of its steps take one frame each. Pitfall!'s song 1 tells frames and
+;   steps apart: a length of 8, a step every 5 frames, and a sweep of the attenuation of 9 steps
+;   of 5 frames, which ends with the note when the length counts steps (40 frames), and has
+;   hardly begun when it counts frames (8).
+; - Noise is laid out as a tone, with the noise's kind in the low 3 bits where a tone has the
+;   frequency's top bits (Pitfall!'s song 2: $03, $00, $66, 4, ... and $10: kind 6, attenuation 6,
+;   8 bytes as a tone's with both sweeps).
 ;
 ; Which area sounds when two have the same channel: the first in the table (guess, to be heard
 ; against the video of Donkey Kong). The sound chip is TI's SN76489: a latch byte %1ccvdddd
@@ -195,10 +201,7 @@ next_note:
         xor     a
         ld      (ix+6), a
         ld      (ix+8), a
-        ld      a, c
-        or      a
-        jr      z, 4f
-        ld      a, (hl)                 ; a tone
+        ld      a, (hl)                 ; noise is as a tone, with its kind for the top bits
         ld      (ix+3), a
         inc     hl
         ld      a, (hl)
@@ -226,17 +229,6 @@ next_note:
 3:      ld      (ix+1), l
         ld      (ix+2), h
         ret
-4:      ld      a, (hl)                 ; noise
-        and     0x07
-        ld      (ix+3), a
-        ld      a, (hl)
-        and     0xF0
-        ld      (ix+4), a
-        inc     hl
-        ld      a, (hl)
-        ld      (ix+5), a
-        inc     hl
-        jr      2b
 6:      and     0x1F                    ; a rest
         ld      (ix+5), a
         ld      a, (ix+4)
@@ -485,7 +477,7 @@ play_songs:
         jr      9f
 4:      push    hl
         pop     ix
-        ld      a, (ix+3)
+        ld      a, (ix+4)
         and     0x07
         ld      hl, snd_ctrl
         cp      (hl)

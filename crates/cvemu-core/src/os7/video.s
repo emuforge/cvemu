@@ -54,6 +54,83 @@ decoder:
         pop     bc
         ret
 
+; $1F76: reads both controllers into $73EE to $73F1: the sticks of controllers 1 and 2, then their
+; keypads, as $1F79 gives them (bit 6 the button of that half; the stick's directions, or the
+; key's number with $0F for none). 37 games call it, Pitfall! once in each NMI, and read those
+; bytes themselves: $73EE AND $0F for the directions (Pitfall!, Montezuma's Revenge), AND $40
+; for the button of $73EE and $73EF (Amazing Bumpman, Rolloverture: one each player), the low 4
+; bits of $73F0 and $73F1 compared with $0F, "no key", and with key numbers (Spy Hunter, Super
+; Action Football, Star Trek). Where each is: an agent's general knowledge of OS7 first, borne
+; out so.
+controller_scan:
+        push    af
+        push    bc
+        push    de
+        push    hl
+        ld      hl, 0x0000              ; controller 1's stick
+        call    decoder
+        ld      a, h
+        or      l
+        ld      (0x73EE), a
+        ld      hl, 0x0100              ; controller 2's
+        call    decoder
+        ld      a, h
+        or      l
+        ld      (0x73EF), a
+        ld      hl, 0x0001              ; the keypads
+        call    decoder
+        ld      a, h
+        or      l
+        ld      (0x73F0), a
+        ld      hl, 0x0101
+        call    decoder
+        ld      a, h
+        or      l
+        ld      (0x73F1), a
+        pop     hl
+        pop     de
+        pop     bc
+        pop     af
+        ret
+
+; $1F85: graphics mode I, with the tables where games then use them: names at $1800, patterns at
+; $0000, colours at $2000, sprite attributes at $1B00 and sprite patterns at $3800; the display
+; off. 72 games call it. After it, James Bond 007 fills $10 bytes of colours at $2000, and Fall
+; Guy, Front Line and BC's Quest for Tires $20 (mode I's colour table is 32 bytes), Evolution
+; writes the end of the sprites at $1B00, and Pitfall! sets the pattern and colour tables itself
+; and then loads its sprites' patterns with $1FBE (into table 1) and its names (table 2), which
+; went over its patterns at $0000 while this was a RET. That the display is off is a guess:
+; games turn it on themselves (Pitfall! at $80E5, register 1 = $E2).
+mode_1:
+        push    af
+        push    bc
+        push    de
+        push    hl
+        ld      bc, 0x0000              ; register 0: mode I
+        call    write_register
+        ld      bc, 0x0180              ; register 1: 16 KB, the display off, no interrupt
+        call    write_register
+        ld      a, 0
+        ld      hl, 0x1B00
+        call    set_table
+        ld      a, 1
+        ld      hl, 0x3800
+        call    set_table
+        ld      a, 2
+        ld      hl, 0x1800
+        call    set_table
+        ld      a, 3
+        ld      hl, 0x0000
+        call    set_table
+        ld      a, 4
+        ld      hl, 0x2000
+        call    set_table
+        pop     hl
+        pop     de
+        pop     bc
+        pop     af
+        ret
+
 ; ---------------------------------------------------------------------------------------------
 ; Video memory.
 ; ---------------------------------------------------------------------------------------------
@@ -79,11 +156,13 @@ read_vram:
 
 ; $1F6A: makes the patterns of table A, from number DE on, again from number HL on, mirrored left
 ; to right, BC of them. Donkey Kong (at $8D35) asks for $27 characters from $1F to go to $7B on,
-; before its game: the patterns of its characters facing the other way. Each byte's bits go the
-; other way round; in mode II in each third of the screen, with each pattern's colours copied as
-; they are; for sprites (table 1) the two halves of each 16 x 16 sprite also change places (guess
-; for both). The 8 bytes in hand are kept in the game's work buffer, the address at $8006 (guess:
-; it is Donkey Kong's $7000, and nothing else of its own is there).
+; before its game: the patterns of its characters facing the other way. Pitfall! mirrors its
+; 16 x 16 sprites two 8 x 8 items at a time, and swaps their halves itself ($8DFE, $8E0C: $20 and
+; $21 to $46 and $47, then $22 and $23 to $44 and $45, table 1), so each item is mirrored as it
+; is, in any table. Each byte's bits go the other way round; in mode II, for the characters, in
+; each third of the screen, with each pattern's colours copied as they are (guess). The 8 bytes
+; in hand are kept in the game's work buffer, the address at $8006 (guess: it is Donkey Kong's
+; $7000, and nothing else of its own is there).
 reflect_vertical:
         push    af
         push    bc
@@ -95,14 +174,16 @@ reflect_vertical:
         ld      (r_count), bc
         ld      a, b
         or      c
-        jp      z, 9f
+        jr      z, 9f
+        xor     a
+        ld      (r_mode2), a
+        ld      b, 1
         ld      a, (r_tab)
-        cp      1
-        jr      z, 5f
+        cp      3
+        jr      nz, 1f
         ld      a, (reg0)
         and     0x02
         ld      (r_mode2), a
-        ld      b, 1
         jr      z, 1f
         ld      b, 3
 1:      push    bc                      ; for each third
@@ -131,54 +212,13 @@ reflect_vertical:
         dec     bc
         ld      a, b
         or      c
-        jp      nz, 2b
+        jr      nz, 2b
         pop     hl
         pop     de
         pop     bc
         inc     h
         inc     d
         djnz    1b
-        jr      9f
-5:      ld      bc, (r_count)           ; sprites: four 8 x 8 quarters at a time
-        ld      a, b
-        or      a
-        jr      nz, 6f
-        ld      a, c
-        cp      4
-        jr      c, 9f
-6:      ld      b, 2                    ; the left two quarters go right, the right two left
-7:      push    bc
-        push    de
-        push    hl
-        inc     hl
-        inc     hl
-        ld      a, 1
-        call    flip_item
-        pop     hl
-        pop     de
-        push    de
-        push    hl
-        inc     de
-        inc     de
-        ld      a, 1
-        call    flip_item
-        pop     hl
-        pop     de
-        pop     bc
-        inc     de
-        inc     hl
-        djnz    7b
-        inc     de
-        inc     de
-        inc     hl
-        inc     hl
-        ld      bc, (r_count)
-        dec     bc
-        dec     bc
-        dec     bc
-        dec     bc
-        ld      (r_count), bc
-        jr      5b
 9:      pop     iy
         pop     ix
         pop     hl
