@@ -21,9 +21,10 @@ pub const DOORS: [u16; 32] = [
 /// game goes on.
 pub const UNKNOWN: [u16; 3] = [0x07C1, 0x1105, 0x1AE1];
 
-/// Bytes of OS7 that games read as data, and what they hold: the VDP's control and data ports,
-/// which Subroc, Spy Hunter, Tarzan and others read before their OUT (C) (`os7.s`).
-pub const DATA: [(u16, u8); 2] = [(0x1D43, 0xBF), (0x1D47, 0xBE)];
+/// Bytes of OS7 that games read as data, and what they hold: the end of an empty list of
+/// characters, and the VDP's control and data ports, which Subroc, Spy Hunter, Tarzan and others
+/// read before their OUT (C) (`os7.s`).
+pub const DATA: [(u16, u8); 3] = [(0x18A3, 0xFF), (0x1D43, 0xBF), (0x1D47, 0xBE)];
 
 #[cfg(test)]
 mod tests {

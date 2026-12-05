@@ -128,6 +128,13 @@ mostly a routine that other games reach through the table. `os7::DOORS` lists th
 | $1D57 | $1FDC, the VDP's status | Sewer Sam ANDs it with $80 |
 | $1D5A, $1D60, $1D66 | $1F6A, $1F6D, $1F70 | the same registers; the order follows the table's (a guess) |
 
+**$18A3 holds $FF, an empty list.** Antarctic Adventure, Cabbage Patch Kids, BC's Quest for Tires
+II and The Dam Busters, after $1F7F, read a list there that ends with $FF and put the 8 bytes at
+$14C3 + 8 x each entry into character $60 on. Coleco's list is not known; while ours was a RET's
+$C9 they copied from far past our font and read on to $1FFF, and empty, the characters stay as
+$1F7F left them. Their title screens look like Coleco's own, so the list may be the characters of
+Coleco's logo (guess); those cells now show our small letters.
+
 Two bytes are read as data: **$1D43 holds $BF and $1D47 $BE, the VDP's control and data ports.**
 Subroc reads $1D43 into C and writes L, then $40 + H, with OUT (C), an address in video memory to
 write to, and then its data to the port at $1D47. Buck Rogers, Star Trek, Pepper II, Spy Hunter,

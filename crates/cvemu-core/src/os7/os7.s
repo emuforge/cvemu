@@ -935,6 +935,15 @@ write_vram:
         .include "sound.s"
         .include "font.s"
 
+; $18A3: an empty list of characters. Antarctic Adventure, Cabbage Patch Kids, BC's Quest for Tires
+; II and The Dam Busters, after $1F7F, read a list here that ends with $FF, and put into character
+; $60 on, one for each entry, the 8 bytes at $14C3 + 8 x the entry (the same code in all four:
+; Antarctic Adventure's $BECD). What Coleco's list holds is not known; while this was a RET's $C9,
+; they took patterns from far past our font and read on to $1FFF. Empty, the characters stay as
+; $1F7F left them.
+        .org    0x18A3, 0xC9
+        .byte   0xFF
+
 ; $18D4: fill video memory (as $1F82: HL the address, DE how many, A the value). Aquattack,
 ; Castelo, Strike It! and four others clear all of it with HL = 0, DE = $4000, A = 0 first, then
 ; the name table, HL = $1800, DE = $0300.
