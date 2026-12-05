@@ -474,6 +474,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cvemu-lab"
+version = "0.1.0"
+dependencies = [
+ "cvemu-core",
+ "forge-app",
+ "forge-sweep",
+]
+
+[[package]]
+name = "cvemu-libretro"
+version = "0.1.0"
+dependencies = [
+ "cvemu",
+ "forge-libretro",
+]
+
+[[package]]
 name = "dasp_sample"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -621,6 +638,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 [[package]]
 name = "forge-app"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "android-activity",
  "cpal",
@@ -647,6 +665,7 @@ dependencies = [
 [[package]]
 name = "forge-disc"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "chd",
  "crc32fast",
@@ -655,16 +674,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-lab"
+version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "forge-libretro"
+version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
+dependencies = [
+ "forge-app",
+ "forge-disc",
+ "gilrs",
+ "libloading",
+ "log",
+ "png",
+]
+
+[[package]]
 name = "forge-menu"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 
 [[package]]
 name = "forge-planar"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 
 [[package]]
 name = "forge-pulse"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "log",
  "pulseaudio",
@@ -673,6 +718,7 @@ dependencies = [
 [[package]]
 name = "forge-sn76489"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "forge-state",
 ]
@@ -680,10 +726,23 @@ dependencies = [
 [[package]]
 name = "forge-state"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
+
+[[package]]
+name = "forge-sweep"
+version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
+dependencies = [
+ "forge-lab",
+ "jpeg-encoder",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "forge-tms9918"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "forge-planar",
  "forge-state",
@@ -692,6 +751,7 @@ dependencies = [
 [[package]]
 name = "forge-z80"
 version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=7987d1961f9f9fbc0db737716ab1463b63f237a6#7987d1961f9f9fbc0db737716ab1463b63f237a6"
 dependencies = [
  "forge-state",
 ]
@@ -1943,6 +2003,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
@@ -1994,6 +2055,17 @@ name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
 
 [[package]]
 name = "shlex"

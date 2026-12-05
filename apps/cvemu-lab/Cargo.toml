@@ -1,0 +1,21 @@
+[package]
+name = "cvemu-lab"
+description = "The cvemu compatibility lab: games run without a window, unattended."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# For reading a game from a file or a .zip. The same commit as the app's.
+forge-app = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+# The whole lab of a stepped console.
+forge-sweep = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+cvemu-core = { path = "../../crates/cvemu-core" }

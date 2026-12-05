@@ -17,11 +17,11 @@ publish = false
 
 [workspace.dependencies]
 # The chips that know no console, in forge.
-forge-sn76489 = { path = "../forge/crates/forge-sn76489" }
-forge-tms9918 = { path = "../forge/crates/forge-tms9918" }
-forge-z80 = { path = "../forge/crates/forge-z80" }
-# How all state is saved.
-forge-state = { path = "../forge/crates/forge-state" }
+forge-sn76489 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+forge-tms9918 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+forge-z80 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+# How all state is saved. Each is a pinned commit: forge is not changed from here, and a newer one is a change of this hash.
+forge-state = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
