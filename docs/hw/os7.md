@@ -81,6 +81,12 @@ for some kinds. The graphics start with a byte whose low 4 bits are the kind; th
 frame (a byte), then x and y (words, y down from the top: Donkey Kong puts itself at y = $10, two
 rows down, as the video has it). Donkey Kong has three kinds:
 
+ACTIVATE ($1FF7) sets the status' frame to 0, and each part's in a group. Donkey Kong never sets
+the frame of its board's objects before it draws them (it writes x and y only), and their status
+RAM had other objects' frames on the board before: on the second board, the rivets' status at
+$7114 had frame 2 from a barrel board object, and a rivet has two frames, so a frame past the end
+was drawn as a jumble of names. Donkey Kong calls ACTIVATE only when it sets an object up.
+
 - **0, characters:** the first character, how many, their patterns' address, then the frames'
   addresses: width and height in characters, then the names row by row. Ours loads the patterns
   in each third of the screen in mode II, and draws the names at x / 8, y / 8, the part that is
@@ -114,6 +120,18 @@ buffer ends at $701F and its controller map starts at $702B, as do five others')
 areas on one channel sounds is a guess (the first in the table). Donkey Kong plays its intro
 (songs 5 and 6), its tune under the game (1), steps (4 and 8 in turn), jumps (11) and its
 death (12, 13) so; how it sounds against the video is still to be heard.
+
+## How Donkey Kong was made to run (2026-12-05)
+
+- Before: the option screen, then the barrel board for a few frames, the stack climbing 2 bytes
+  at each call of $1FA3, and back to the option screen. A brute-force search over candidate
+  routines was planned.
+- The cartridge's code at the calls showed why: words after the CALL ($1FA3, then $70C1, which
+  runs as `POP BC` after a RET). With those read as arguments, the board stayed up and the game
+  ran its loop, and none of the other routines needed a search: each table that Donkey Kong
+  hands OS7 shows its layout in its bytes (objects, sprites, the write queue, songs).
+- A savestate of the second board, garbled, led through `cvemu-dev --state` to the objects'
+  frame above.
 
 ## Not written yet
 

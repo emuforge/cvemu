@@ -336,8 +336,13 @@ writer:
 ;    0; places 16,0 and 0,0). Donkey Kong himself is one: 6 x 4 characters and a sprite.
 ; ---------------------------------------------------------------------------------------------
 
-; $1FF7: HL = the object; with carry, its graphics are loaded into video memory. Donkey Kong
-; calls it with carry clear before it draws one ($9EAB: OR A), and $1F64 with 1.
+; $1FF7: HL = the object; its frame is 0 again, and with carry its graphics are loaded into
+; video memory. Donkey Kong calls it with carry clear before it draws one ($9EAB, $9F19: OR A),
+; and $1F64 with 1. It never sets the frame itself before it draws its board's objects ($9EF8 to
+; $9F39 write x and y only), and the RAM of their status had other objects' frames on the board
+; before: the rivets' status at $7114 had frame 2 from the barrel board's object $9DC0, and the
+; rivet has two frames (0 a rivet, 1 none), so a frame past the end was drawn as a jumble of
+; names over the second board. So the frame is set here (also each part's, in a group).
 activate:
         push    af
         push    bc
@@ -345,6 +350,11 @@ activate:
         push    hl
         push    ix
         push    iy
+        push    af
+        push    hl
+        call    act_frame
+        pop     hl
+        pop     af
         call    c, act
         pop     iy
         pop     ix
@@ -352,6 +362,39 @@ activate:
         pop     de
         pop     bc
         pop     af
+        ret
+
+; Object HL's frame, and its parts' in a group, to 0.
+act_frame:
+        push    hl
+        pop     ix
+        ld      l, (ix+2)
+        ld      h, (ix+3)
+        ld      (hl), 0
+        ld      l, (ix+0)
+        ld      h, (ix+1)
+        ld      a, (hl)
+        and     0x0F
+        cp      4
+        ret     nz
+        ld      a, (hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0x0F
+        ret     z
+        ld      b, a
+1:      push    bc
+        push    ix
+        ld      l, (ix+4)
+        ld      h, (ix+5)
+        call    act_frame
+        pop     ix
+        pop     bc
+        inc     ix
+        inc     ix
+        djnz    1b
         ret
 
 act:

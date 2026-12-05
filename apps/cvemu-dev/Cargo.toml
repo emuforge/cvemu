@@ -16,3 +16,4 @@ workspace = true
 # For reading a game from a file or a .zip. The same commit as the app's.
 forge-app = { path = "../../../forge/crates/forge-app" }
 cvemu-core = { path = "../../crates/cvemu-core" }
+forge-state.workspace = true

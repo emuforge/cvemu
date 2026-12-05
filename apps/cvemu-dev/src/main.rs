@@ -40,6 +40,8 @@ forge's tools/builds.py uses run, verify, core and reload to compare two builds.
                   both fire buttons now and then
   --hold F:NAMES  from frame F on (F-G: up to frame G), player 1 holds these, with commas: up,
                   down, left, right, lfire, rfire, 0 to 9, star, hash; several spans with ; between them
+  --state FILE    starts from the app's savestate in FILE (a slot, as the app saved it); the
+                  frames count from 1 after it
   --pal           the PAL machine
   --patch A=HEX   writes these bytes into a copy of our OS7 at A (hex), to try what a routine
                   has to do: 1FEB=3E01C9 makes $1FEB return A=1. Several, with commas
@@ -362,6 +364,16 @@ fn main() -> ExitCode {
             }
         }
         console.set_os7(Box::leak(Box::new(os7)));
+    }
+    if let Some(path) = value("--state") {
+        let loaded = std::fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| {
+            let state = forge_state::unpack(&bytes, "cvemu", &files::game_id(&file))?;
+            console.load_state(state)
+        });
+        if let Err(why) = loaded {
+            eprintln!("--state {path}: {why}");
+            return ExitCode::from(1);
+        }
     }
     let bit = |name: &str| match name {
         "up" => Some(button::UP),
