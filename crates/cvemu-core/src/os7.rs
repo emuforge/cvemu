@@ -21,9 +21,20 @@ pub const DOORS: [u16; 27] = [
 /// game goes on.
 pub const UNKNOWN: [u16; 3] = [0x07C1, 0x1105, 0x1AE1];
 
+/// Bytes of OS7 that games read as data, and what they hold: the VDP's control and data ports,
+/// which Subroc, Spy Hunter, Tarzan and others read before their OUT (C) (`os7.s`).
+pub const DATA: [(u16, u8); 2] = [(0x1D43, 0xBF), (0x1D47, 0xBE)];
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_games_read_is_there() {
+        for (at, value) in DATA {
+            assert_eq!(OS7[usize::from(at)], value, "${at:04X}");
+        }
+    }
 
     #[test]
     fn each_door_jumps_or_loads_hl() {

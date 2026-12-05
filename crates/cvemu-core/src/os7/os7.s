@@ -974,6 +974,16 @@ write_vram:
         .org    0x1D3E, 0xC9
         jp      read_vram
 
+; $1D43 and $1D47: the VDP's two ports, as bytes that games read and then use with OUT (C) and
+; IN (C): Subroc ($83C2) writes L and then $40 + H to the port at $1D43, an address in video
+; memory for a write, so it is the control port, $BF; and then its data to the port at $1D47,
+; the data port, $BE. Buck Rogers, Star Trek, Pepper II, Spy Hunter, Subroc, Tarzan and Zaxxon
+; read them, and drew nothing while these were RETs ($C9, a port of the controllers).
+        .org    0x1D43, 0xC9
+        .byte   0xBF
+        .org    0x1D47, 0xC9
+        .byte   0xBE
+
 ; $1D57: the VDP's status, as $1FDC. Sewer Sam ANDs it with $80, the frame's bit, at $A578;
 ; Aquattack calls it after the songs in its loop, which takes no NMI.
         .org    0x1D57, 0xC9

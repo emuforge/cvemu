@@ -121,6 +121,12 @@ mostly a routine that other games reach through the table. `os7::DOORS` lists th
 | $1D57 | $1FDC, the VDP's status | Sewer Sam ANDs it with $80 |
 | $1D5A, $1D60, $1D66 | $1F6A, $1F6D, $1F70 | the same registers; the order follows the table's (a guess) |
 
+Two bytes are read as data: **$1D43 holds $BF and $1D47 $BE, the VDP's control and data ports.**
+Subroc reads $1D43 into C and writes L, then $40 + H, with OUT (C), an address in video memory to
+write to, and then its data to the port at $1D47. Buck Rogers, Star Trek, Pepper II, Spy Hunter,
+Tarzan and Zaxxon read them too; while they were RETs ($C9, a controller port), none of them drew
+anything (`os7::DATA`).
+
 $07C1, $1105 and $1AE1 are still RETs: Boulder Dash jumps to $07C1 once, Blockade Runner calls
 $1105 once at its start, and the ColecoVision Monitor Test calls $1AE1; what they want is not
 known.
