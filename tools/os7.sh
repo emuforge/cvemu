@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../crates/cvemu-core/src/os7"
 out=${1:-os7.bin}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-z80-unknown-coff-as -march=z80 -o "$work/os7.o" os7.s
+z80-unknown-coff-as -march=z80 -I . -o "$work/os7.o" os7.s
 z80-unknown-coff-ld -Ttext=0 --oformat=binary -e 0 -o "$work/os7.bin" "$work/os7.o"
 size=$(stat -c %s "$work/os7.bin")
 if [[ $size != 8192 ]]; then

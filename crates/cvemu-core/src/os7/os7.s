@@ -50,6 +50,21 @@ reset:
         .org    0x0066, 0xC9
         jp      0x8021
 
+; Where the font's letters and digits are. About 30 games read these two words, and then copy
+; from where they point: from $006C 10 characters (Lady Bug, Mountain King) or 10 items of a
+; pattern table (Donkey Kong), and from $006A 26 characters (Lady Bug) or 64 (Mountain King)
+; (cvemu-dev os7, with HL the word that was read). 10 are the digits and 26 the letters, of our
+; font (font.s).
+        .org    0x006A, 0xC9
+        .word   0x16AB                  ; "A"
+        .word   0x1623                  ; "0"
+
+
+; A few games call addresses inside OS7 that are not in its table of entries ($023B, $025E,
+; $080B and others between $1100 and $1D3E, at most 7 games each), and about 30 read the bytes at
+; $0069 to $006D (cvemu-dev os7). Our code is therefore from $0400 on, and every byte that is not
+; ours yet is a RET, so that a call to it returns at once.
+        .org    0x0400, 0xC9
 start:
         ; Silence: each of the four channels of the sound chip to its lowest volume (TI's SN76489
         ; data sheet: a latch byte %1cc1vvvv with volume $F is off).
@@ -80,11 +95,6 @@ run:
         ld      hl, (0x800A)
         jp      (hl)
 
-; Games also call addresses inside OS7 that are not in its table of entries: $00AD (58 games),
-; $023B, $025E, $080B and others between $1100 and $1D3E (cvemu-dev os7). Our routines are
-; therefore from $0400 on, clear of those, and every byte that is not ours yet is a RET, so that
-; a call to it returns at once.
-        .org    0x0400, 0xC9
 
 ; ---------------------------------------------------------------------------------------------
 ; The routines. Each one's comment says what games show of it: the registers that they set before
@@ -438,6 +448,8 @@ write_vram:
         or      c
         jr      nz, 1b
         ret
+
+        .include "font.s"
 
 ; ---------------------------------------------------------------------------------------------
 ; The entries that games call, 3 bytes apart from $1F61 to $1FFD (cvemu-dev os7: 33 addresses,
