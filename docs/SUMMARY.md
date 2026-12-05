@@ -13,3 +13,4 @@
 # Hardware and formats
 
 - [The hardware](hw/README.md)
+  - [OS7, the console's own program](hw/os7.md)
