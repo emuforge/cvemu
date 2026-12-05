@@ -37,7 +37,8 @@ pub struct Settings {
     pub ram_fill: u8,
 }
 
-/// The VDP's crystal, which the Z80's and the sound chip's clock is a third of, in Hz. SOURCE?
+/// The VDP's crystal, which the Z80's and the sound chip's clock is a third of, in Hz (guess: the
+/// NTSC colour carrier's three times, as on the SG-1000; `bus`).
 pub const CRYSTAL: f64 = 10_738_635.0;
 
 /// A console that is on, with a game.
@@ -218,7 +219,7 @@ impl Console {
         CRYSTAL / (LINE * self.bus.vdp.lines()) as f64
     }
 
-    /// The reset button: the Z80's `/RESET`. SOURCE?
+    /// The reset button: the Z80's `/RESET` (guess: that it resets nothing else).
     pub fn reset(&mut self) {
         self.cpu.reset();
     }

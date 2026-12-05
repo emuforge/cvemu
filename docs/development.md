@@ -56,6 +56,30 @@ entries, and put a door there (`os7.s`, `os7::DOORS`). A routine keeps what it w
 registers or on the caller's stack, and not in OS7's RAM above $73B9: some games keep their stack
 there (Super Cobra at $73DD).
 
+## The lab
+
+`cvemu-lab` runs games without a window, each in its own process, as forge's lab of stepped consoles
+does (`apps/cvemu-lab/README.md` says what a run is, and which games it runs). It only reads games, and
+runs only those in its `games.tsv`.
+
+```
+cargo build --release -p cvemu-lab
+target/release/cvemu-lab sweep FOLDER --jobs 8 --out DIR   # each game for 60 of the console's seconds
+target/release/cvemu-lab summary --out DIR                 # how far they got, failures by cause
+target/release/cvemu-lab notes --out DIR                   # the cartridges that OS7 does not start
+target/release/cvemu-lab steady GAME --seconds 30          # the same each time, and from a savestate?
+target/release/cvemu-lab identify FILE                     # what identifies a game, for games.tsv
+```
+
+The harness runs it the same way (`./harness library colecovision FOLDER`, then `./harness sweep
+cvemu`). Every command is forge's (`forge-sweep`), and the lab says what it needs to know of the
+console: Start is key 1 of the keypad, as the console has no Start button
+([controllers](hw/controllers.md#in-the-app)). A run's folder has forge's `notes.json` beside its
+record: the hash of the state at every second, the board, and the header's first two bytes.
+
+For OS7 work, `tools/pictures.sh FOLDER OUT FRAMES` is quicker: each retail game in the folder for that
+many frames with `cvemu-dev`'s scripted buttons, a picture of each, and how many draw something.
+
 ## This documentation
 
 It is the Markdown in `docs/`, and emuforge.org makes the pages. The harness says

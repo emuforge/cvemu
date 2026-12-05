@@ -1,22 +1,17 @@
 # Roadmap
 
-Where cvemu is going. `docs/status.md` says where it is.
+Where cvemu is going, in order. `docs/status.md` says where it is.
 
-1. **The base**: survey, license and attribution, built and traced as the
-   reference.
-2. **The CPU**, against traces and test programs.
-3. **Memory, cartridges, video, sound and input**, behind the interface for
-   cores, until the shortest movie syncs.
-4. **Movies**: more of them in sync at each step. The number of those, and of
-   frames in sync, is the measure.
-5. **One binary**, with the modes from forge: standalone, `--core` and the C API,
-   then libretro, in forge's standard wrapping. The rest of the base, with button
-   mapping (`docs/features.md`).
-6. **The lab and the first results.**
-7. **Speed** on modest hardware: the core, measured on movies that stay in sync,
-   and each mode in use, from the core to the screen. One command measures the
-   standard build against the standard in this repository.
-8. **More platforms.**
+1. **OS7, for the games that still stop:** the routines and doors that are still RETs, the bytes of OS7
+   that games read and that are not known yet, and the games that never turn their frame interrupt on
+   ([OS7](docs/hw/os7.md#not-written-yet)).
+2. **The first full sweep, and its results,** once the owner says so: the lab runs every game in its list,
+   and the results go to the compatibility database.
+3. **The app tested as a player sees it,** the C API, `--core` and the libretro core tried.
+4. **The Super Action Controller and the Super Game Module,** with the AY-3-8910 in forge.
+5. **A speed standard:** movies or test programs that are measured automatically, with limits, as the
+   [commandments](https://github.com/emuforge/harness/blob/main/guides/commandments.md#the-standard-build) ask.
+6. **The app measured in use,** from the core to the screen, on modest hardware.
 
 It is complete when it keeps all of
 [the commandments](https://github.com/emuforge/harness/blob/main/guides/commandments.md).

@@ -1,7 +1,8 @@
 //! The cartridge: its ROM, and which board it is.
 //!
-//! The cartridge has $8000 to $FFFF. SOURCE? Coleco's own cartridges hold at most 32 KB, and so
-//! does any that has no banks. A larger one has a board with banks ([`Board::MegaCart`]).
+//! The cartridge has $8000 to $FFFF, where every game's header and code are. Coleco's own
+//! cartridges hold at most 32 KB (the largest file in the retail set), and so does any that has no
+//! banks. A larger one has a board with banks ([`Board::MegaCart`]).
 
 use std::fmt;
 
@@ -12,7 +13,8 @@ pub enum Board {
     /// far says what a socket that has no chip gives).
     Rom,
     /// ROM in banks of 16 KB: the last one at $8000 to $BFFF, and the one that was chosen last at
-    /// $C000 to $FFFF. Any access to $FFC0 to $FFFF chooses the bank of its low bits. SOURCE?
+    /// $C000 to $FFFF. Any access to $FFC0 to $FFFF chooses the bank of its low bits (guess: no
+    /// retail game is larger than 32 KB, and no document of such boards was read).
     MegaCart,
 }
 

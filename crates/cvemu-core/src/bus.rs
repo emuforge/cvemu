@@ -2,20 +2,25 @@
 //!
 //! Every access comes with the Z80 cycle it is in, and the chip that it reaches is caught up to
 //! that cycle first (`docs/architecture.md`, "Time"). The VDP counts three of its input clocks for
-//! each Z80 cycle, and the sound chip one. SOURCE? (the Z80 and the sound chip at 3.579545 MHz,
-//! the VDP's crystal at three times that).
+//! each Z80 cycle, and the sound chip one (guess: the Z80 and the sound chip at 3.579545 MHz and the
+//! VDP's crystal at three times that, as on the SG-1000, which has the same three chips; no
+//! ColecoVision document read so far says).
 //!
-//! **The memory map,** SOURCE?: the console's own program (OS7, [`crate::os7`]) at $0000 to
-//! $1FFF, the expansion port at $2000 to $5FFF, 1 KB of RAM at $6000 seen again up to $7FFF, and
-//! the cartridge at $8000 to $FFFF.
+//! **The memory map,** from what games do: the console's own program (OS7, [`crate::os7`]) at
+//! $0000 to $1FFF, where they call it, the expansion port at $2000 to $5FFF (nothing on it here),
+//! 1 KB of RAM at $6000 seen again up to $7FFF (games keep their variables at $7000 to $73FF, and
+//! their stack at $73FF and below), and the cartridge at $8000 to $FFFF, which starts with its
+//! header. That the RAM is seen again in all of $6000 to $7FFF is a guess.
 //!
-//! **The ports,** SOURCE?, told apart by A7 to A5: a write to $80 to $9F chooses the controllers'
+//! **The ports,** from what games do (each writes the VDP at $BE and $BF, the sound chip at $FF,
+//! and reads the controllers at $FC and $FF after a write to $80 or $C0), told apart by A7 to A5
+//! (guess: that each port answers in its whole block of 32): a write to $80 to $9F chooses the controllers'
 //! keypad half and one to $C0 to $DF their joystick half; $A0 to $BF is the VDP (A0 low data, high
 //! control); a write to $E0 to $FF goes to the sound chip, and a read there gives a controller (A1
 //! low the first, high the second).
 //!
-//! **The VDP's `/INT` is the Z80's `/NMI`** SOURCE?, an edge: games end each frame's work with
-//! the NMI that the VDP's frame interrupt makes.
+//! **The VDP's `/INT` is the Z80's `/NMI`,** an edge: games end each frame's work in their NMI
+//! routine, which the cartridge's header points to, after they turn the VDP's frame interrupt on.
 
 use forge_sn76489::Psg;
 use forge_state::{StateIo, Stateful};
@@ -181,7 +186,7 @@ impl forge_z80::Bus for Bus {
         0
     }
 
-    /// Nothing on the console itself drives `/INT`. SOURCE?
+    /// Nothing on the console itself drives `/INT` (guess: no document read so far says).
     fn int(&mut self, _at: u64) -> bool {
         false
     }

@@ -1,13 +1,29 @@
 # ColecoVision games
 
-cvemu will play games for the ColecoVision. Nothing runs yet: [Status](status.md) says
-what works.
+cvemu plays games for Coleco's ColecoVision, from their `.col`, `.rom` and `.bin` files or a `.zip`
+with one in it, on NTSC and PAL machines. **A game is all that it needs:** the console's own program,
+OS7, is cvemu's own, so no file of Coleco's is needed. [Status](status.md) says how far along it is.
 
 ## Where it comes from
 
-The project that it is ported from, its authors and its license are not written
-here yet. [The credits](../ATTRIBUTION.md) will have them.
+cvemu is **our own implementation, written from public documentation and tests, and from what games
+do,** and not a port of another emulator. Its chips are forge's Z80, TMS9918A and SN76489, written for
+sgemu from **Texas Instruments**' data sheets for the video and sound chips, **Zilog**'s Z80 manual, and
+the research of **Charles MacDonald**, **Sean Young**, **Karl Guttag**, **Patrik Rak**, **Maxim** and
+others. The controllers rest on **Jay Tilton**'s page on the controller port. [The
+credits](../ATTRIBUTION.md) say what each did, and [How it was made](how-it-was-made.md) says how.
 
 ## What we added
 
-Nothing yet.
+- **Its own OS7.** Every document of OS7's calls that was found rests on Coleco's confidential guide
+  or its listing, so none was used. cvemu's OS7 was written in Z80 assembly from what games do: which
+  of its addresses they call, with what, what they read of it, and what they then show
+  ([OS7](hw/os7.md)).
+- **Tools that find what a console's program has to do from outside:** a tracer of every call into
+  OS7 and every byte of it that a game reads, pictures of a whole library with a score, and a
+  comparison of two versions of OS7 on the same games ([Development](development.md#working-on-os7)).
+- **An exact console:** the Z80 is exact to each bus cycle, the video chip is drawn to the dot, and the
+  video chip's frame interrupt reaches the Z80's `/NMI` as an edge, when it falls
+  ([Architecture](architecture.md)).
+- **The chips are crates of their own** in forge, shared with sgemu and msemu. forge's Z80 learned the
+  `/NMI` line for cvemu.
