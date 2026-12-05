@@ -15,4 +15,6 @@ if [[ $size != 8192 ]]; then
     exit 1
 fi
 cp "$work/os7.bin" "$out"
+# Where each routine is, for cvemu-dev --patch (not committed).
+z80-unknown-coff-nm -n "$work/os7.o" > "${TMPDIR:-/tmp}/cvemu-os7.map" 2>/dev/null || true
 chmod 644 "$out"

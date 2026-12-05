@@ -152,7 +152,7 @@ struct Calls {
 fn os7(
     console: &mut Console,
     frames: usize,
-    play: bool,
+    input: &dyn Fn(usize) -> u32,
     mut in_order: usize,
     memory: bool,
     watch: Option<u16>,
@@ -162,7 +162,7 @@ fn os7(
     let mut nmis = 0;
     let mut controller: BTreeMap<(bool, u8, bool), usize> = BTreeMap::new();
     for frame in 1..=frames {
-        let held = if play { plays(frame) } else { 0 };
+        let held = input(frame);
         let snapshot: Vec<u8> =
             if memory { (0..=0xFFFFu16).map(|a| console.peek(a)).collect() } else { Vec::new() };
         let peek = memory.then_some(move |at: u16| snapshot[usize::from(at)]);
@@ -369,13 +369,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let step = |console: &mut Console, frame: usize| {
+    let input = |frame: usize| {
         let mut held = if has("--plays") { plays(frame) } else { 0 };
         if let Some((from, to, bits)) = hold
             && (from..=to).contains(&frame)
         {
             held |= bits;
         }
+        held
+    };
+    let step = |console: &mut Console, frame: usize| {
+        let held = input(frame);
         console.run_frame([held, 0]);
     };
     match command.as_str() {
@@ -416,14 +420,7 @@ fn main() -> ExitCode {
         "os7" => {
             let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
             let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
-            os7(
-                &mut console,
-                frames,
-                has("--plays"),
-                calls,
-                has("--mem") || watch.is_some(),
-                watch,
-            );
+            os7(&mut console, frames, &input, calls, has("--mem") || watch.is_some(), watch);
             return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}

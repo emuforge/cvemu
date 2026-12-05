@@ -272,6 +272,109 @@ poll:
 keypad:
         .byte   0x0F, 4, 8, 5, 0x0F, 0, 10, 9, 0x0F, 11, 7, 2, 3, 6, 1, 0x0F
 
+; The game option screen. Donkey Kong calls only this at its start, with nothing in its
+; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. A video of Donkey Kong on
+; a ColecoVision shows what is on the screen then: "TO SELECT GAME OPTION, PRESS BUTTON ON KEYPAD."
+; and the 8 options of skill 1 to 4 for one and two players, white on dark blue, from column 5 on
+; rows 1, 3, 6, 8, 10, 12, 15, 17, 19 and 21. The text is in no cartridge, so it is OS7's. Ours
+; shows the same words in our own font; the game reads the key itself. The display is on when it
+; returns and the frame interrupt off: Donkey Kong's NMI handler writes its score over the text
+; (row 1, column 6) when the interrupt is on, so the game turns it on itself when the game starts.
+options:
+        push    bc
+        push    de
+        push    hl
+        ld      bc, 0x0180              ; register 1: 16 KB, the display off
+        call    write_register
+        ld      bc, 0x0000              ; register 0: graphics mode I
+        call    write_register
+        ld      a, 0                    ; the tables, where most games have them
+        ld      hl, 0x1B00
+        call    set_table
+        ld      a, 1
+        ld      hl, 0x3800
+        call    set_table
+        ld      a, 2
+        ld      hl, 0x1800
+        call    set_table
+        ld      a, 3
+        ld      hl, 0x0000
+        call    set_table
+        ld      a, 4
+        ld      hl, 0x2000
+        call    set_table
+        ld      hl, 0x0000              ; all of video memory clear
+        ld      de, 0x4000
+        xor     a
+        call    fill_vram
+        ld      hl, 0x15A3              ; the font's $20 to $5F as characters $20 to $5F
+        ld      de, 0x0100
+        ld      bc, 0x0200
+        call    write_vram
+        ld      hl, 0x2000              ; every character white on dark blue
+        ld      de, 0x0020
+        ld      a, 0xF4
+        call    fill_vram
+        ld      hl, 0x1B00              ; no sprites
+        ld      de, 0x0001
+        ld      a, 0xD0
+        call    fill_vram
+        ld      bc, 0x07F4              ; register 7: the backdrop dark blue
+        call    write_register
+        ld      hl, option_text
+        ld      a, 10
+1:      push    af
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      c, (hl)
+        inc     hl
+        ld      b, 0
+        call    write_vram              ; leaves HL after the line
+        pop     af
+        dec     a
+        jr      nz, 1b
+        ld      bc, 0x01C0              ; register 1: the display on, no frame interrupt
+        call    write_register
+        pop     hl
+        pop     de
+        pop     bc
+        ret
+
+; Each line: its address in the name table, its length, its letters.
+option_text:
+        .word   0x1825
+        .byte   22
+        .ascii  "TO SELECT GAME OPTION,"
+        .word   0x1865
+        .byte   23
+        .ascii  "PRESS BUTTON ON KEYPAD."
+        .word   0x18C5
+        .byte   22
+        .ascii  "1 = SKILL 1/ONE PLAYER"
+        .word   0x1905
+        .byte   22
+        .ascii  "2 = SKILL 2/ONE PLAYER"
+        .word   0x1945
+        .byte   22
+        .ascii  "3 = SKILL 3/ONE PLAYER"
+        .word   0x1985
+        .byte   22
+        .ascii  "4 = SKILL 4/ONE PLAYER"
+        .word   0x19E5
+        .byte   23
+        .ascii  "5 = SKILL 1/TWO PLAYERS"
+        .word   0x1A25
+        .byte   23
+        .ascii  "6 = SKILL 2/TWO PLAYERS"
+        .word   0x1A65
+        .byte   23
+        .ascii  "7 = SKILL 3/TWO PLAYERS"
+        .word   0x1AA5
+        .byte   23
+        .ascii  "8 = SKILL 4/TWO PLAYERS"
+
 ; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
 ; (or $3FFF) and A=0, to clear all 16 KB, and with other spans later (cvemu-dev os7: 111 games).
 fill_vram:
@@ -481,9 +584,7 @@ write_vram:
         nop
         nop
         jp      random          ; $1F79
-        ret                     ; $1F7C: not written yet
-        nop
-        nop
+        jp      options         ; $1F7C
         ret                     ; $1F7F: not written yet
         nop
         nop
