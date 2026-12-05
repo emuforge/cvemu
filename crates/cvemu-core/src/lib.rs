@@ -101,13 +101,15 @@ impl Console {
     /// same frame as `run_frame` when `seen` always answers [`Seen::Go`].
     ///
     /// An entry is an instruction outside $0000 to $1FFF followed by one inside it, other than
-    /// at the restarts and interrupts that OS7 passes on to the cartridge ($0008 to $0038 in
-    /// steps of 8, and $0066).
+    /// a return and the restarts and interrupts that OS7 passes on to the cartridge ($0008 to
+    /// $0038 in steps of 8, and $0066).
     pub fn run_frame_traced(&mut self, held: [u32; 2], seen: &mut dyn FnMut(Trace<'_>) -> Seen) {
         self.bus.psg.clear();
         self.bus.controllers.set(held);
         self.bus.os7_reads = Some(Vec::new());
         self.bus.ram_writes.get_or_insert_with(|| Box::new([0; 0x400]));
+        self.bus.ram_read_first.get_or_insert_with(|| Box::new([0; 0x400]));
+        self.bus.controller_reads = Some(Vec::new());
         let until = self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS);
         while self.cpu.cycles() < until {
             let from = self.cpu.pc;
@@ -117,9 +119,25 @@ impl Console {
                 seen(Trace::Read { pc: from, addresses: &reads, cpu: &self.cpu });
             }
             self.bus.os7_reads = Some(Vec::new());
+            if let Some(reads) = self.bus.controller_reads.as_mut()
+                && !reads.is_empty()
+            {
+                for (port, joystick) in std::mem::take(reads) {
+                    seen(Trace::Controller { pc: from, port, joystick });
+                }
+            }
             let to = self.cpu.pc;
+            if to == 0x66 && from != 0x65 {
+                seen(Trace::Nmi { from });
+            }
             let passed_on = to == 0x66 || (to <= 0x38 && to.is_multiple_of(8) && to != 0);
-            if from >= 0x2000 && to < 0x2000 && !passed_on {
+            // A return into OS7, as from an NMI that came while OS7 ran, is no entry: RET, RET cc,
+            // RETI and RETN (Zilog's manual).
+            let op = self.bus.memory(from);
+            let returned = op == 0xC9
+                || op & 0xC7 == 0xC0
+                || (op == 0xED && matches!(self.bus.memory(from.wrapping_add(1)) & 0xC7, 0x45));
+            if from >= 0x2000 && to < 0x2000 && !passed_on && !returned {
                 // Read without choosing a bank.
                 let stack = [0, 1, 2, 3].map(|at| self.bus.memory(self.cpu.sp.wrapping_add(at)));
                 if seen(Trace::Entry { from, cpu: &self.cpu, stack }) == Seen::Return {
@@ -130,9 +148,16 @@ impl Console {
             }
         }
         self.bus.os7_reads = None;
+        self.bus.controller_reads = None;
         let now = self.cpu.cycles();
         self.bus.vdp.run_to(now * VDP_CLOCKS);
         self.bus.psg.run_to(now);
+    }
+
+    /// **For developers:** what the Z80 would read at `address`, without choosing a bank.
+    #[must_use]
+    pub fn peek(&self, address: u16) -> u8 {
+        self.bus.memory(address)
     }
 
     /// **For developers:** runs this OS7 in place of ours, to try what a routine has to do
@@ -146,6 +171,13 @@ impl Console {
     #[must_use]
     pub fn ram_writes(&self) -> Option<&[u32; 0x400]> {
         self.bus.ram_writes.as_deref()
+    }
+
+    /// **For developers:** how often each byte of RAM was read before anything wrote it, in the
+    /// frames that [`Console::run_frame_traced`] ran.
+    #[must_use]
+    pub fn ram_read_first(&self) -> Option<&[u32; 0x400]> {
+        self.bus.ram_read_first.as_deref()
     }
 
     /// The last picture, as colour numbers for [`palette`].
@@ -215,6 +247,20 @@ pub enum Trace<'a> {
         cpu: &'a Cpu,
         /// The four bytes on the stack.
         stack: [u8; 4],
+    },
+    /// The instruction at `pc` read a controller at `port`, the joystick half or the keypad's.
+    Controller {
+        /// The instruction.
+        pc: u16,
+        /// The port.
+        port: u8,
+        /// Whether the joystick half was chosen.
+        joystick: bool,
+    },
+    /// An NMI was taken after the instruction at `from`.
+    Nmi {
+        /// Where the CPU was.
+        from: u16,
     },
     /// The cartridge's instruction at `pc` read these bytes of OS7 as data.
     Read {

@@ -49,6 +49,12 @@ pub struct Bus {
     pub(crate) os7_reads: Option<Vec<u16>>,
     /// For developers: how often each byte of RAM was written while tracing.
     pub(crate) ram_writes: Option<Box<[u32; 0x400]>>,
+    /// For developers: which bytes of RAM were read before they were first written, while
+    /// tracing: what a game expects to find there.
+    pub(crate) ram_read_first: Option<Box<[u32; 0x400]>>,
+    /// For developers: the controller reads since this was last emptied, and the half that each
+    /// read (true: the joystick).
+    pub(crate) controller_reads: Option<Vec<(u8, bool)>>,
 }
 
 impl Bus {
@@ -65,6 +71,8 @@ impl Bus {
             nmi_fell: false,
             os7_reads: None,
             ram_writes: None,
+            ram_read_first: None,
+            controller_reads: None,
         }
     }
 
@@ -110,6 +118,14 @@ impl forge_z80::Bus for Bus {
         {
             reads.push(address);
         }
+        if address >> 13 == 3
+            && let (Some(first), Some(writes)) = (&mut self.ram_read_first, &self.ram_writes)
+        {
+            let at = usize::from(address) & 0x3FF;
+            if writes[at] == 0 {
+                first[at] += 1;
+            }
+        }
         self.memory(address)
     }
 
@@ -138,7 +154,12 @@ impl forge_z80::Bus for Bus {
                 self.watch_nmi(at);
                 status
             }
-            7 => self.controllers.read(usize::from(port >> 1 & 1)),
+            7 => {
+                if let Some(reads) = &mut self.controller_reads {
+                    reads.push((port, self.controllers.half() == Half::Joystick));
+                }
+                self.controllers.read(usize::from(port >> 1 & 1))
+            }
             _ => OPEN_BUS,
         }
     }
@@ -232,7 +253,7 @@ mod tests {
         bus.output(0xC0, 0, 0);
         assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (!0x02, 0xFF));
         bus.output(0x80, 0, 0);
-        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (0xFF, 0xFA));
+        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (0xFF, 0xF5));
     }
 
     #[test]

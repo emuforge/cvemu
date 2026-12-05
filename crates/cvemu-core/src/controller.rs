@@ -2,8 +2,15 @@
 //!
 //! **Two halves, one port.** The console reads each controller through one port, and a write
 //! chooses which half answers: the joystick with the left fire button, or the keypad with the
-//! right one. The choice is one line, shared by both controllers. Each read is active low.
-//! SOURCE? (the ports, the bits and the keypad's codes).
+//! right one. The choice is one line, shared by both controllers. Each line is pulled low while
+//! its button is held (Jay Tilton, "ColecoVision Controller Port", 1998: its pins 1 to 4 are
+//! north, south, west and east in one half and the keypad's lines in the other, and pin 6 the
+//! fire button of each half).
+//!
+//! **Which pin is which bit** is not in what was read. Atari's Galaxian, which reads the port
+//! itself, moves right with bit 1 low and left with bit 3 low (`cvemu-dev --hold`), so pin 4 (east)
+//! is bit 1 and pin 3 (west) bit 3; pin 1 (north) as bit 0 and pin 2 (south) as bit 2 are the rest
+//! (guess for which of the two is which). The keypad's codes follow from Tilton's table with that.
 
 use forge_state::{StateIo, Stateful};
 
@@ -47,9 +54,11 @@ pub enum Half {
     Joystick,
 }
 
-/// What a key of the keypad puts on bits 3 to 0, for keys 0 to 9, then `*` and `#`. No key held
-/// reads $F. SOURCE?
-const KEYPAD: [u8; 12] = [0x0A, 0x0D, 0x07, 0x0C, 0x02, 0x03, 0x0E, 0x05, 0x01, 0x0B, 0x06, 0x09];
+/// What a key of the keypad puts on bits 3 to 0, for keys 0 to 9, then `*` and `#`: the pins
+/// that Tilton's table pulls low for each, as bits 0 to 3 are pins 1, 4, 2 and 3. No key held
+/// reads $F.
+pub const KEYPAD: [u8; 12] =
+    [0x05, 0x0E, 0x0B, 0x0C, 0x01, 0x03, 0x0D, 0x0A, 0x02, 0x07, 0x06, 0x09];
 
 /// The two controllers and the half that is chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,7 +96,8 @@ impl Controllers {
         let on = |bit: u32| held & bit != 0;
         match self.half {
             Half::Joystick => {
-                // Bit 0 up, 1 right, 2 down, 3 left, 6 the left fire button. SOURCE?
+                // Bit 0 up, 1 right, 2 down, 3 left (above), 6 the left fire button (pin 6 is the
+                // fifth line read, after pins 1 to 4 and 5, which the joystick leaves high: guess).
                 let low = u8::from(on(button::UP))
                     | u8::from(on(button::RIGHT)) << 1
                     | u8::from(on(button::DOWN)) << 2
@@ -96,10 +106,11 @@ impl Controllers {
                 !low
             }
             Half::Keypad => {
-                // The lowest key that is held, when more than one is: guess, as the keypad's
-                // wiring of two keys at once is not in what was read.
-                let key = (0..12).find(|&at| held & (button::KEY_0 << at) != 0);
-                let code = key.map_or(0x0F, |at| KEYPAD[at]);
+                // Keys held together pull all of their lines low: "mashing buttons 1 and 2 on the
+                // keypad produces the same result as mashing button 7" (Tilton).
+                let code = (0..12)
+                    .filter(|&at| held & (button::KEY_0 << at) != 0)
+                    .fold(0x0F, |code, at| code & KEYPAD[at]);
                 let fire = u8::from(on(button::RIGHT_FIRE)) << 6;
                 0xF0 & !fire | code
             }
@@ -135,6 +146,13 @@ mod tests {
         pads.choose(Half::Joystick);
         assert_eq!(pads.read(0), !0x41, "up and the left fire button");
         assert_eq!(pads.read(1), 0xFF);
+    }
+
+    #[test]
+    fn keys_held_together_pull_all_of_their_lines_low() {
+        let mut pads = Controllers::default();
+        pads.set([button::key(1) | button::key(2), 0]);
+        assert_eq!(pads.read(0) & 0x0F, KEYPAD[7], "1 and 2 together read as 7 (Tilton)");
     }
 
     #[test]

@@ -25,7 +25,9 @@ usage: cvemu-dev COMMAND GAME [options]
            how often, from where and with which registers, and what it reads there as data.
            OS7 runs as it is, but an address outside its table of entries that has nothing
            there yet returns at once (as a RET), so the game goes on (docs/hw/os7.md).
-           --calls N first prints the first N entries in the order that they came
+           --calls N first prints the first N entries in the order that they came, and with
+           --mem the 16 bytes at HL, DE and IX for each (as they were at the frame's start), and
+           with --watch ADDR (hex) those at ADDR too
 
 forge's tools/builds.py uses run, verify, core and reload to compare two builds.
 
@@ -34,6 +36,8 @@ forge's tools/builds.py uses run, verify, core and reload to compare two builds.
   --out PREFIX    `shot`: where the pictures go (default: shot)
   --plays         buttons: keypad 1 and the left fire button at first, then mostly right, with
                   both fire buttons now and then
+  --hold F:NAMES  from frame F on (F-G: up to frame G), player 1 holds these, with commas: up,
+                  down, left, right, lfire, rfire, 0 to 9, star, hash
   --pal           the PAL machine
   --patch A=HEX   writes these bytes into a copy of our OS7 at A (hex), to try what a routine
                   has to do: 1FEB=3E01C9 makes $1FEB return A=1. Several, with commas
@@ -145,11 +149,22 @@ struct Calls {
 
 /// `os7`: runs `frames` frames, answering an entry where OS7 has nothing with a return, and prints
 /// what was asked.
-fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
+fn os7(
+    console: &mut Console,
+    frames: usize,
+    play: bool,
+    mut in_order: usize,
+    memory: bool,
+    watch: Option<u16>,
+) {
     let mut entries: BTreeMap<u16, Calls> = BTreeMap::new();
     let mut reads: BTreeMap<u16, Calls> = BTreeMap::new();
+    let mut nmis = 0;
+    let mut controller: BTreeMap<(bool, u8, bool), usize> = BTreeMap::new();
     for frame in 1..=frames {
         let held = if play { plays(frame) } else { 0 };
+        let snapshot: Vec<u8> = (0..=0xFFFFu16).map(|a| console.peek(a)).collect();
+        let peek = memory.then(|| move |at: u16| snapshot[usize::from(at)]);
         console.run_frame_traced([held, 0], &mut |trace| match trace {
             Trace::Entry { from, cpu, stack } => {
                 let calls = entries.entry(cpu.pc).or_default();
@@ -161,6 +176,18 @@ fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
                 if in_order > 0 {
                     in_order -= 1;
                     println!("frame {frame:>4} {from:04X} -> {:04X} {}", cpu.pc, registers(cpu));
+                    if let Some(peek) = &peek {
+                        let watched = watch.map(|at| ("at", at));
+                        for (name, at) in [("HL", cpu.hl), ("DE", cpu.de), ("IX", cpu.ix)]
+                            .into_iter()
+                            .chain(watched)
+                        {
+                            let bytes: Vec<String> = (0..16)
+                                .map(|i| format!("{:02X}", peek(at.wrapping_add(i))))
+                                .collect();
+                            println!("    ({name}) {}", bytes.join(" "));
+                        }
+                    }
                 }
                 if calls.samples.len() < 4 {
                     calls.samples.push(format!(
@@ -174,6 +201,14 @@ fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
                 }
                 let written = cpu.pc >= 0x1F61 || cvemu_core::os7::OS7[usize::from(cpu.pc)] != 0;
                 if written { Seen::Go } else { Seen::Return }
+            }
+            Trace::Controller { pc, port, joystick } => {
+                *controller.entry((pc < 0x2000, port, joystick)).or_default() += 1;
+                Seen::Go
+            }
+            Trace::Nmi { .. } => {
+                nmis += 1;
+                Seen::Go
             }
             Trace::Read { pc, addresses, cpu } => {
                 for &address in addresses {
@@ -208,6 +243,12 @@ fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
             }
         }
     };
+    println!("nmis {nmis}");
+    for ((os7, port, joystick), count) in &controller {
+        let by = if *os7 { "os7" } else { "game" };
+        let half = if *joystick { "joystick" } else { "keypad" };
+        println!("controller {by} {port:02X} {half} {count}");
+    }
     print("call", &entries);
     print("read", &reads);
     if let Some(writes) = console.ram_writes() {
@@ -223,6 +264,13 @@ fn os7(console: &mut Console, frames: usize, play: bool, mut in_order: usize) {
             })
             .collect();
         println!("ram {}", written.join(" "));
+    }
+    if let Some(first) = console.ram_read_first() {
+        let unwritten: Vec<String> = (0..0x400)
+            .filter(|&at| first[at] > 0)
+            .map(|at| format!("{:04X}x{}", 0x7000 + at, first[at]))
+            .collect();
+        println!("unwritten {}", unwritten.join(" "));
     }
 }
 
@@ -291,8 +339,42 @@ fn main() -> ExitCode {
         }
         console.set_os7(Box::leak(Box::new(os7)));
     }
+    let hold: Option<(usize, usize, u32)> = match value("--hold").map(|v| v.split_once(':')) {
+        None => None,
+        Some(Some((from, names))) => {
+            let bit = |name: &str| match name {
+                "up" => Some(button::UP),
+                "down" => Some(button::DOWN),
+                "left" => Some(button::LEFT),
+                "right" => Some(button::RIGHT),
+                "lfire" => Some(button::LEFT_FIRE),
+                "rfire" => Some(button::RIGHT_FIRE),
+                "star" => Some(button::STAR),
+                "hash" => Some(button::HASH),
+                _ => name.parse::<u32>().ok().filter(|&n| n < 10).map(button::key),
+            };
+            let held = names.split(',').map(bit).try_fold(0, |all, b| b.map(|b| all | b));
+            let (from, to) = from.split_once('-').unwrap_or((from, "18446744073709551615"));
+            match (from.parse::<usize>(), to.parse::<usize>(), held) {
+                (Ok(from), Ok(to), Some(held)) => Some((from, to, held)),
+                _ => {
+                    eprintln!("--hold takes FRAME:NAMES");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        Some(None) => {
+            eprintln!("--hold takes FRAME:NAMES");
+            return ExitCode::from(2);
+        }
+    };
     let step = |console: &mut Console, frame: usize| {
-        let held = if has("--plays") { plays(frame) } else { 0 };
+        let mut held = if has("--plays") { plays(frame) } else { 0 };
+        if let Some((from, to, bits)) = hold
+            && (from..=to).contains(&frame)
+        {
+            held |= bits;
+        }
         console.run_frame([held, 0]);
     };
     match command.as_str() {
@@ -332,7 +414,15 @@ fn main() -> ExitCode {
         }
         "os7" => {
             let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
-            os7(&mut console, frames, has("--plays"), calls);
+            let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
+            os7(
+                &mut console,
+                frames,
+                has("--plays"),
+                calls,
+                has("--mem") || watch.is_some(),
+                watch,
+            );
             return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}

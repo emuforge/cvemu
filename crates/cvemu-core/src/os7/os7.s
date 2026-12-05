@@ -13,6 +13,7 @@
 tables  =       0x73C3                  ; 5 words: each VDP table's address, by number
 reg0    =       0x73CD                  ; what was last written to VDP register 0
 reg1    =       0x73CE                  ; and to register 1
+seed    =       0x73CF                  ; a word: the random numbers' state
 
         .org    0x0000
 
@@ -32,21 +33,21 @@ reset:
 ; holds a JP, a RET or a RETI in the cartridges (what they show). RST $08 to RST $30 take the first
 ; six in order (guess from that order), the maskable interrupt the seventh, at $801E, which holds a
 ; RETI in 49 of them, and the NMI the eighth, at $8021, which holds a JP in all of them.
-        .org    0x0008
+        .org    0x0008, 0xC9
         jp      0x800C
-        .org    0x0010
+        .org    0x0010, 0xC9
         jp      0x800F
-        .org    0x0018
+        .org    0x0018, 0xC9
         jp      0x8012
-        .org    0x0020
+        .org    0x0020, 0xC9
         jp      0x8015
-        .org    0x0028
+        .org    0x0028, 0xC9
         jp      0x8018
-        .org    0x0030
+        .org    0x0030, 0xC9
         jp      0x801B
-        .org    0x0038
+        .org    0x0038, 0xC9
         jp      0x801E
-        .org    0x0066
+        .org    0x0066, 0xC9
         jp      0x8021
 
 start:
@@ -79,6 +80,12 @@ run:
         ld      hl, (0x800A)
         jp      (hl)
 
+; Games also call addresses inside OS7 that are not in its table of entries: $00AD (58 games),
+; $023B, $025E, $080B and others between $1100 and $1D3E (cvemu-dev os7). Our routines are
+; therefore from $0400 on, clear of those, and every byte that is not ours yet is a RET, so that
+; a call to it returns at once.
+        .org    0x0400, 0xC9
+
 ; ---------------------------------------------------------------------------------------------
 ; The routines. Each one's comment says what games show of it: the registers that they set before
 ; the call, in many games (cvemu-dev os7), and what then has to be on the screen or in sound.
@@ -104,6 +111,156 @@ write_register:
         or      0x80
         out     (0xBF), a
         ret
+
+; Reads the VDP's status into A, which clears its frame interrupt (TI, section 2.1.6). Frogger,
+; Activision Decathlon and Gyruss call it once in each NMI, and take one NMI only without it,
+; as the VDP's /INT stays low until the status is read (cvemu-dev os7: 1 NMI in 900 frames, and
+; 899, 880 and 871 with it). Others poll it.
+read_status:
+        in      a, (0xBF)
+        ret
+
+; A random number, in HL and in A (as L). What games use of it, when each value is tried in its
+; place: L in Q*bert and Frogger, H in Brain Strainers, and A in Gyruss (cvemu-dev os7 and
+; --patch: 4 to 12 different runs from 12 values). Brain Strainers and others call it in a loop
+; until they get a number that they want. The numbers are ours: a 16-bit Galois LFSR with the taps
+; $B400 (x^16 + x^14 + x^13 + x^11 + 1, a maximal-length polynomial), stepped 8 times a call so that
+; each byte is new; the real OS7's numbers are not known, and only whether a game plays matters.
+random:
+        push    bc
+        ld      hl, (seed)
+        ld      a, h
+        or      l
+        jr      nz, 1f
+        ld      hl, 0xACE1              ; a state of 0 would stay 0
+1:      ld      b, 8
+2:      srl     h
+        rr      l
+        jr      nc, 3f
+        ld      a, h
+        xor     0xB4
+        ld      h, a
+3:      djnz    2b
+        ld      (seed), hl
+        ld      a, l
+        pop     bc
+        ret
+
+; Reads both controllers into the cartridge's controller map, whose address is at $8008 in its
+; header (in RAM in 109 of 157 cartridges). What games put there (cvemu-dev os7 --watch, after 600
+; frames) shows its layout: a byte for each controller at the start ($90, $9B or $9F: bit 7 on, and
+; a bit for each thing to read), then 5 bytes for controller 1 and 5 for controller 2, whose last
+; byte games set to $0F, "no key", and read before anything else writes it (19 and 15 games). So
+; bits 0 to 4 ask for fields 0 to 4 of the five, and field 4 is the keypad. Donkey Kong's option
+; screen asks for the keypad alone ($90). The other fields are ours to place: 0 the left fire
+; button, 1 the stick, 2 the spinner (no count yet), 3 the right fire button (guess: an order with
+; each half's fire button beside it). A fire button reads $40 while held, the stick its 4 bits
+; (bit 0 up, 1 right, 2 down, 3 left, high while held), and the keypad the key's number: 0 to 9,
+; 10 for * and 11 for #, or $0F (guess: numbers, as games set $0F for none).
+poll:
+        push    bc
+        push    de
+        push    hl
+        push    ix
+        ld      ix, (0x8008)
+        ld      c, 0xFC                 ; controller 1's port, then $FF for controller 2
+        ld      b, 2
+1:      ld      a, (ix+0)
+        bit     7, a
+        jr      z, 8f
+        ld      e, a                    ; what is asked for
+        out     (0xC0), a               ; the joystick's half
+        in      a, (c)
+        cpl
+        ld      d, a
+        bit     0, e
+        jr      z, 2f
+        and     0x40
+        ld      (ix+2), a
+2:      bit     1, e
+        jr      z, 3f
+        ld      a, d
+        and     0x0F
+        ld      (ix+3), a
+3:      out     (0x80), a               ; the keypad's half
+        in      a, (c)
+        ld      d, a
+        bit     3, e
+        jr      z, 4f
+        cpl
+        and     0x40
+        ld      (ix+5), a
+4:      bit     4, e
+        jr      z, 8f
+        ld      a, d
+        and     0x0F
+        ld      hl, keypad
+        add     a, l
+        ld      l, a
+        jr      nc, 5f
+        inc     h
+5:      ld      a, (hl)
+        ld      (ix+6), a
+8:      inc     ix                      ; the next controller: its byte, and its fields 5 on
+        ld      a, c
+        add     a, 3
+        ld      c, a
+        djnz    9f
+        pop     ix
+        pop     hl
+        pop     de
+        pop     bc
+        ret
+9:      ; Controller 2's fields are 5 bytes after controller 1's, and its byte 1 after: IX + 1 for
+        ; the byte, so the fields at IX + 2 to IX + 6 have to move 4 more.
+        push    ix
+        ld      a, (ix+0)
+        bit     7, a
+        jr      z, 10f
+        ld      e, a
+        out     (0xC0), a
+        in      a, (c)
+        cpl
+        ld      d, a
+        bit     0, e
+        jr      z, 11f
+        and     0x40
+        ld      (ix+6), a
+11:     bit     1, e
+        jr      z, 12f
+        ld      a, d
+        and     0x0F
+        ld      (ix+7), a
+12:     out     (0x80), a
+        in      a, (c)
+        ld      d, a
+        bit     3, e
+        jr      z, 13f
+        cpl
+        and     0x40
+        ld      (ix+9), a
+13:     bit     4, e
+        jr      z, 10f
+        ld      a, d
+        and     0x0F
+        ld      hl, keypad
+        add     a, l
+        ld      l, a
+        jr      nc, 14f
+        inc     h
+14:     ld      a, (hl)
+        ld      (ix+10), a
+10:     pop     ix
+        pop     ix
+        pop     hl
+        pop     de
+        pop     bc
+        ret
+
+; The keypad's number for each code that the port reads (cvemu-core's controller::KEYPAD, from
+; Jay Tilton's table): 0 to 9, 10 for *, 11 for #, and $0F for none or a code that no key gives.
+keypad:
+        .byte   0x0F, 4, 8, 5, 0x0F, 0, 10, 9, 0x0F, 11, 7, 2, 3, 6, 1, 0x0F
 
 ; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
 ; (or $3FFF) and A=0, to clear all 16 KB, and with other spans later (cvemu-dev os7: 111 games).
@@ -286,7 +443,7 @@ write_vram:
 ; The entries that games call, 3 bytes apart from $1F61 to $1FFD (cvemu-dev os7: 33 addresses,
 ; each called by cartridges in steps of 3). An entry that is not written yet returns at once.
 ; ---------------------------------------------------------------------------------------------
-        .org    0x1F61
+        .org    0x1F61, 0xC9
         ret                     ; $1F61: not written yet
         nop
         nop
@@ -311,9 +468,7 @@ write_vram:
         ret                     ; $1F76: not written yet
         nop
         nop
-        ret                     ; $1F79: not written yet
-        nop
-        nop
+        jp      random          ; $1F79
         ret                     ; $1F7C: not written yet
         nop
         nop
@@ -402,9 +557,7 @@ write_vram:
         nop
         nop
         jp      write_register  ; $1FD9
-        ret                     ; $1FDC: not written yet
-        nop
-        nop
+        jp      read_status     ; $1FDC
         jp      write_vram      ; $1FDF
         ret                     ; $1FE2: not written yet
         nop
@@ -415,9 +568,7 @@ write_vram:
         ret                     ; $1FE8: not written yet
         nop
         nop
-        ret                     ; $1FEB: not written yet
-        nop
-        nop
+        jp      poll            ; $1FEB
         ret                     ; $1FEE: not written yet
         nop
         nop
