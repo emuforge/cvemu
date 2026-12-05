@@ -117,7 +117,7 @@ impl Console {
             }
             self.bus.os7_reads = Some(Vec::new());
             let to = self.cpu.pc;
-            let passed_on = to == 0x66 || (to <= 0x38 && to % 8 == 0 && to != 0);
+            let passed_on = to == 0x66 || (to <= 0x38 && to.is_multiple_of(8) && to != 0);
             if from >= 0x2000 && to < 0x2000 && !passed_on {
                 // Read without choosing a bank.
                 let stack = [0, 1, 2, 3].map(|at| self.bus.memory(self.cpu.sp.wrapping_add(at)));
