@@ -363,10 +363,10 @@ poll:
         pop     bc
         ret
 
-; The keypad's number for each code that the port reads (cvemu-core's controller::KEYPAD, from
-; Jay Tilton's table): 0 to 9, 10 for *, 11 for #, and $0F for none or a code that no key gives.
+; The keypad's number for each code that the port reads (cvemu-core's controller::KEYPAD says
+; where they come from): 0 to 9, 10 for *, 11 for #, and $0F for none or a code that no key gives.
 keypad:
-        .byte   0x0F, 4, 8, 5, 0x0F, 0, 10, 9, 0x0F, 11, 7, 2, 3, 6, 1, 0x0F
+        .byte   0x0F, 8, 4, 5, 0x0F, 7, 11, 2, 0x0F, 10, 0, 9, 3, 1, 6, 0x0F
 
 ; The game option screen. Donkey Kong calls only this at its start, with nothing in its
 ; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. It is in graphics mode

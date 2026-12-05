@@ -54,41 +54,34 @@ decoder:
         pop     bc
         ret
 
-; $1F76: reads both controllers into $73EE to $73F1: the sticks of controllers 1 and 2, then their
-; keypads, as $1F79 gives them (bit 6 the button of that half; the stick's directions, or the
-; key's number with $0F for none). 37 games call it, Pitfall! once in each NMI, and read those
-; bytes themselves: $73EE AND $0F for the directions (Pitfall!, Montezuma's Revenge), AND $40
-; for the button of $73EE and $73EF (Amazing Bumpman, Rolloverture: one each player), the low 4
-; bits of $73F0 and $73F1 compared with $0F, "no key", and with key numbers (Spy Hunter, Super
-; Action Football, Star Trek). Where each is: an agent's general knowledge of OS7 first, borne
-; out so.
+; $1F76: both controllers into $73EE to $73F1, as the port gives them, inverted: the sticks of
+; controllers 1 and 2, then their keypads. A bit is 1 while its line is pulled low: the stick's
+; directions or the keypad's lines in bits 0 to 3, the button of that half in bit 6, and bit 7,
+; which the port reads 0. 37 games call it. Montezuma's Revenge asks for level 1, 2 or 3 and
+; compares $73F0 with $82, $88 and $83 (keys 1, 2 and 3 pull lines $2, $8 and $3); Chuck Norris -
+; Superkicks takes 2 for one player and 8 for two; Star Trek watches for 7 and $B, lines that no
+; number key pulls; Pitfall! and Montezuma AND $73EE with $0F for the directions, and Pitfall!
+; tests bit 6 of $73EE and $73F0 for the buttons. (Until 2026-12-05 these were key numbers, as
+; $1F79 gives them, and Montezuma never took a key.) Where they are: an agent's general knowledge
+; of OS7 first, borne out so.
 controller_scan:
         push    af
         push    bc
-        push    de
-        push    hl
-        ld      hl, 0x0000              ; controller 1's stick
-        call    decoder
-        ld      a, h
-        or      l
+        ld      a, 0
+        out     (0xC0), a               ; the sticks' half
+        in      a, (0xFC)
+        cpl
         ld      (0x73EE), a
-        ld      hl, 0x0100              ; controller 2's
-        call    decoder
-        ld      a, h
-        or      l
+        in      a, (0xFF)
+        cpl
         ld      (0x73EF), a
-        ld      hl, 0x0001              ; the keypads
-        call    decoder
-        ld      a, h
-        or      l
+        out     (0x80), a               ; the keypads' half
+        in      a, (0xFC)
+        cpl
         ld      (0x73F0), a
-        ld      hl, 0x0101
-        call    decoder
-        ld      a, h
-        or      l
+        in      a, (0xFF)
+        cpl
         ld      (0x73F1), a
-        pop     hl
-        pop     de
         pop     bc
         pop     af
         ret

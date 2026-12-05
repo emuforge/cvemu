@@ -251,9 +251,9 @@ mod tests {
         let mut bus = bus();
         bus.controllers.set([button::RIGHT, button::key(0)]);
         bus.output(0xC0, 0, 0);
-        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (!0x02, 0xFF));
+        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (!0x02 & 0x7F, 0x7F));
         bus.output(0x80, 0, 0);
-        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (0xFF, 0xF5));
+        assert_eq!((bus.input(0xFC, 0), bus.input(0xFF, 0)), (0x7F, 0x7A));
     }
 
     #[test]
