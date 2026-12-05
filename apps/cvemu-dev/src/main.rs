@@ -163,8 +163,9 @@ fn os7(
     let mut controller: BTreeMap<(bool, u8, bool), usize> = BTreeMap::new();
     for frame in 1..=frames {
         let held = if play { plays(frame) } else { 0 };
-        let snapshot: Vec<u8> = (0..=0xFFFFu16).map(|a| console.peek(a)).collect();
-        let peek = memory.then(|| move |at: u16| snapshot[usize::from(at)]);
+        let snapshot: Vec<u8> =
+            if memory { (0..=0xFFFFu16).map(|a| console.peek(a)).collect() } else { Vec::new() };
+        let peek = memory.then_some(move |at: u16| snapshot[usize::from(at)]);
         console.run_frame_traced([held, 0], &mut |trace| match trace {
             Trace::Entry { from, cpu, stack } => {
                 let calls = entries.entry(cpu.pc).or_default();
