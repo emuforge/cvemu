@@ -308,17 +308,17 @@ options:
         ld      a, 2
         ld      hl, 0x1800
         call    set_table
-        ld      a, 3
-        ld      hl, 0x0000
-        call    set_table
-        ld      a, 4
-        ld      hl, 0x2000
+        ld      a, 3                    ; patterns at $2000 and colours at $0000: Donkey Kong,
+        ld      hl, 0x2000              ; which keeps them, fills $60 bytes at $0510 with $F0 to
+        call    set_table               ; make its 12 characters from $A2 (its digits) white,
+        ld      a, 4                    ; which is their colours there, and shows them white
+        ld      hl, 0x0000              ; in the video
         call    set_table
         ld      hl, 0x0000              ; all of video memory clear
         ld      de, 0x4000
         xor     a
         call    fill_vram
-        ld      de, 0x0100              ; the font's $20 to $5F as characters $20 to $5F, in
+        ld      de, 0x2100              ; the font's $20 to $5F as characters $20 to $5F, in
 1:      ld      hl, 0x15A3              ; each third of the screen
         ld      bc, 0x0200
         push    de
@@ -327,9 +327,9 @@ options:
         ld      a, d
         add     a, 0x08
         ld      d, a
-        cp      0x19
+        cp      0x39
         jr      c, 1b
-        ld      hl, 0x2000              ; every character white on dark blue, in each third
+        ld      hl, 0x0000              ; every character white on dark blue, in each third
         ld      de, 0x1800
         ld      a, 0xF4
         call    fill_vram
