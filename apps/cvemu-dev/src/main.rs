@@ -18,6 +18,7 @@ usage: cvemu-dev COMMAND GAME [options]
   run      runs the frames, and says how long they took and what the last picture's hash is,
            with us, the CPU time of a frame in microseconds, and ram, a hash of the RAM
   shot     pictures after the frames --at (with commas), to --out-N.ppm
+  regs     the VDP's registers after each frame that they changed in
   verify   hashes of each frame's memory, picture, sound and state, 8 bytes each, to --out
   core     a hash of each frame's memory and state, 8 bytes, to --out
   reload   fails unless the game goes on the same after states are loaded in the middle
@@ -26,8 +27,8 @@ usage: cvemu-dev COMMAND GAME [options]
            OS7 runs as it is, but an address outside its table of entries that has nothing
            there yet returns at once (as a RET), so the game goes on (docs/hw/os7.md).
            --calls N first prints the first N entries in the order that they came, and with
-           --mem the 16 bytes at HL, DE and IX for each (as they were at the frame's start), and
-           with --watch ADDR (hex) those at ADDR too
+           --mem the 16 bytes at HL, DE and IX for each when it was called, and with --watch
+           ADDR (hex) those at ADDR at the frame's start
 
 forge's tools/builds.py uses run, verify, core and reload to compare two builds.
 
@@ -167,7 +168,7 @@ fn os7(
             if memory { (0..=0xFFFFu16).map(|a| console.peek(a)).collect() } else { Vec::new() };
         let peek = memory.then_some(move |at: u16| snapshot[usize::from(at)]);
         console.run_frame_traced([held, 0], &mut |trace| match trace {
-            Trace::Entry { from, cpu, stack } => {
+            Trace::Entry { from, cpu, stack, memory: at_call } => {
                 let calls = entries.entry(cpu.pc).or_default();
                 if calls.count == 0 {
                     calls.first_frame = frame;
@@ -178,15 +179,16 @@ fn os7(
                     in_order -= 1;
                     println!("frame {frame:>4} {from:04X} -> {:04X} {}", cpu.pc, registers(cpu));
                     if let Some(peek) = &peek {
-                        let watched = watch.map(|at| ("at", at));
-                        for (name, at) in [("HL", cpu.hl), ("DE", cpu.de), ("IX", cpu.ix)]
-                            .into_iter()
-                            .chain(watched)
-                        {
+                        for (name, bytes) in ["HL", "DE", "IX"].iter().zip(at_call) {
+                            let bytes: Vec<String> =
+                                bytes.iter().map(|b| format!("{b:02X}")).collect();
+                            println!("    ({name}) {}", bytes.join(" "));
+                        }
+                        if let Some(at) = watch {
                             let bytes: Vec<String> = (0..16)
                                 .map(|i| format!("{:02X}", peek(at.wrapping_add(i))))
                                 .collect();
-                            println!("    ({name}) {}", bytes.join(" "));
+                            println!("    (at, frame start) {}", bytes.join(" "));
                         }
                     }
                 }
@@ -421,6 +423,19 @@ fn main() -> ExitCode {
             let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
             let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
             os7(&mut console, frames, &input, calls, has("--mem") || watch.is_some(), watch);
+            return ExitCode::SUCCESS;
+        }
+        "regs" => {
+            let mut last = [0xFF; 8];
+            for frame in 1..=frames {
+                step(&mut console, frame);
+                let regs = console.vdp_registers();
+                if regs != last {
+                    let text: Vec<String> = regs.iter().map(|r| format!("{r:02X}")).collect();
+                    println!("frame {frame:>5}: {}", text.join(" "));
+                    last = regs;
+                }
+            }
             return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}

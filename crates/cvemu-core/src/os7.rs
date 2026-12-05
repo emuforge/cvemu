@@ -7,3 +7,22 @@
 
 /// The 8 KB that the console sees at $0000.
 pub static OS7: [u8; 0x2000] = *include_bytes!("os7/os7.bin");
+
+/// Addresses inside OS7 that games call directly, and not through its table of entries
+/// (cvemu-dev os7, over the 157 retail cartridges). Until we know what each does, each is a RET.
+pub const CALLED_DIRECTLY: [u16; 19] = [
+    0x0213, 0x023B, 0x025E, 0x080B, 0x1105, 0x114A, 0x119D, 0x11AA, 0x18D4, 0x18E9, 0x18F7, 0x1968,
+    0x196B, 0x1AE1, 0x1C27, 0x1C4F, 0x1CCA, 0x1D01, 0x1D3E,
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_games_call_directly_returns_until_it_is_written() {
+        for at in CALLED_DIRECTLY {
+            assert_eq!(OS7[usize::from(at)], 0xC9, "${at:04X}");
+        }
+    }
+}

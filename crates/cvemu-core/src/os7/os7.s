@@ -14,6 +14,8 @@ tables  =       0x73C3                  ; 5 words: each VDP table's address, by 
 reg0    =       0x73CD                  ; what was last written to VDP register 0
 reg1    =       0x73CE                  ; and to register 1
 seed    =       0x73CF                  ; a word: the random numbers' state
+timers  =       0x73D1                  ; a word: the game's table of timers ($1FC7)
+reloads =       0x73D3                  ; a word: the game's second table, for repeating timers
 
         .org    0x0000
 
@@ -26,7 +28,7 @@ seed    =       0x73CF                  ; a word: the random numbers' state
 ; ---------------------------------------------------------------------------------------------
 reset:
         di
-        ld      sp, 0x7400              ; the top of RAM (guess: games set their own)
+        ld      sp, 0x73B9              ; under OS7's own RAM, where games that set their own stack put it
         jp      start
 
 ; The restarts and the interrupts go to the cartridge's slots of 3 bytes from $800C: each slot
@@ -60,11 +62,12 @@ reset:
         .word   0x1623                  ; "0"
 
 
-; A few games call addresses inside OS7 that are not in its table of entries ($023B, $025E,
-; $080B and others between $1100 and $1D3E, at most 7 games each), and about 30 read the bytes at
-; $0069 to $006D (cvemu-dev os7). Our code is therefore from $0400 on, and every byte that is not
-; ours yet is a RET, so that a call to it returns at once.
-        .org    0x0400, 0xC9
+; A few games call addresses inside OS7 that are not in its table of entries ($0213, $023B,
+; $025E, $080B and others between $1105 and $1D3E, at most 7 games each), and about 30 read the
+; bytes at $0069 to $006D (cvemu-dev os7). Our code is therefore from $0900 to before $1105, and
+; every byte that is not ours yet is a RET, so that a call to it returns at once (os7.rs tests
+; that those addresses are still RETs).
+        .org    0x0900, 0xC9
 start:
         ; Silence: each of the four channels of the sound chip to its lowest volume (TI's SN76489
         ; data sheet: a latch byte %1cc1vvvv with volume $F is off).
@@ -76,6 +79,12 @@ start:
         out     (0xFF), a
         ld      a, 0xFF
         out     (0xFF), a
+        ; OS7's own RAM, from $73B9 up, starts at 0 (ours: so that no table is set up).
+        ld      hl, 0x73B9
+        ld      b, 0x400 - 0x3B9
+1:      ld      (hl), 0
+        inc     hl
+        djnz    1b
         ; The cartridge's signature, either way round.
         ld      hl, (0x8000)
         ld      de, 0x55AA              ; $AA at $8000, $55 at $8001
@@ -273,7 +282,9 @@ keypad:
         .byte   0x0F, 4, 8, 5, 0x0F, 0, 10, 9, 0x0F, 11, 7, 2, 3, 6, 1, 0x0F
 
 ; The game option screen. Donkey Kong calls only this at its start, with nothing in its
-; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. A video of Donkey Kong on
+; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. It is in graphics mode
+; II, which the game keeps: Donkey Kong never writes register 0, and loads its characters and
+; colours in mode II's three thirds (items 0, $100 and $200 of the pattern and colour tables). A video of Donkey Kong on
 ; a ColecoVision shows what is on the screen then: "TO SELECT GAME OPTION, PRESS BUTTON ON KEYPAD."
 ; and the 8 options of skill 1 to 4 for one and two players, white on dark blue, from column 5 on
 ; rows 1, 3, 6, 8, 10, 12, 15, 17, 19 and 21. The text is in no cartridge, so it is OS7's. Ours
@@ -286,7 +297,7 @@ options:
         push    hl
         ld      bc, 0x0180              ; register 1: 16 KB, the display off
         call    write_register
-        ld      bc, 0x0000              ; register 0: graphics mode I
+        ld      bc, 0x0002              ; register 0: graphics mode II, which games then keep
         call    write_register
         ld      a, 0                    ; the tables, where most games have them
         ld      hl, 0x1B00
@@ -307,20 +318,28 @@ options:
         ld      de, 0x4000
         xor     a
         call    fill_vram
-        ld      hl, 0x15A3              ; the font's $20 to $5F as characters $20 to $5F
-        ld      de, 0x0100
+        ld      de, 0x0100              ; the font's $20 to $5F as characters $20 to $5F, in
+1:      ld      hl, 0x15A3              ; each third of the screen
         ld      bc, 0x0200
+        push    de
         call    write_vram
-        ld      hl, 0x2000              ; every character white on dark blue
-        ld      de, 0x0020
+        pop     de
+        ld      a, d
+        add     a, 0x08
+        ld      d, a
+        cp      0x19
+        jr      c, 1b
+        ld      hl, 0x2000              ; every character white on dark blue, in each third
+        ld      de, 0x1800
         ld      a, 0xF4
         call    fill_vram
         ld      hl, 0x1B00              ; no sprites
         ld      de, 0x0001
         ld      a, 0xD0
         call    fill_vram
-        ld      bc, 0x07F4              ; register 7: the backdrop dark blue
-        call    write_register
+        ld      bc, 0x0700              ; register 7: the backdrop black. The blue is the
+        call    write_register          ; characters' own; Donkey Kong never sets register 7,
+                                        ; and its game is on black in the video
         ld      hl, option_text
         ld      a, 10
 1:      push    af
@@ -374,6 +393,197 @@ option_text:
         .word   0x1AA5
         .byte   23
         .ascii  "8 = SKILL 4/TWO PLAYERS"
+
+; The timers. What games show (cvemu-dev os7, 20 games): $1FC7 gets two places in RAM, HL and
+; DE a few bytes after it (Beamrider 3, BurgerTime 9, Frenzy 37), before any timer is asked for;
+; $1FCD gets HL, a number of frames (Donkey Kong 2, 4, 8, $28, $50; Carnival $B4), and A, 0 or 1;
+; $1FD0 gets A, and Carnival asks it again every 35 to 40 frames after asking for $B4 frames; $1FCA
+; gets A; and $1FD3 is called once in each NMI, with nothing. So: set up, start a timer, test it,
+; free it, and count down. How they keep the timers is ours, in the game's tables: 3 bytes a timer
+; in the first (flags, then the frames left), the frames of a repeating timer in the second, 2
+; bytes a timer. Flags: bit 7 in use, bit 6 repeats, bit 5 done, bit 4 the last timer that was
+; ever in use (the end of the table). A timer's number is its place. (Guesses: A non-zero repeats;
+; what a test returns.)
+timer_init:
+        ld      (timers), hl
+        ld      (reloads), de
+        ld      (hl), 0x10              ; one free slot, the last
+        ret
+
+; Starts a timer of HL frames, repeating when A is not 0. Its number in A.
+timer_start:
+        push    bc
+        push    de
+        push    hl
+        ld      c, a                    ; repeats?
+        ex      de, hl                  ; DE = the frames
+        ld      hl, (timers)
+        ld      b, 0                    ; the number
+1:      bit     7, (hl)
+        jr      z, 2f                   ; a free slot
+        bit     4, (hl)
+        jr      nz, 3f                  ; the last in use: take the one after it
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     b
+        jr      1b
+3:      res     4, (hl)
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     b
+        ld      (hl), 0x10              ; the new last
+2:      ld      a, (hl)
+        and     0x10                    ; keep "last"
+        or      0x80
+        inc     c
+        dec     c
+        jr      z, 4f
+        or      0x40
+4:      ld      (hl), a
+        inc     hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        ld      a, c                    ; a repeating timer's frames in the second table too
+        or      a
+        jr      z, 5f
+        ld      hl, (reloads)
+        ld      a, b
+        add     a, a
+        add     a, l
+        ld      l, a
+        jr      nc, 6f
+        inc     h
+6:      ld      (hl), e
+        inc     hl
+        ld      (hl), d
+5:      ld      a, b
+        pop     hl
+        pop     de
+        pop     bc
+        ret
+
+; The slot of timer A in HL.
+timer_slot:
+        push    de
+        ld      e, a
+        ld      d, 0
+        ld      hl, (timers)
+        add     hl, de
+        add     hl, de
+        add     hl, de
+        pop     de
+        ret
+
+; Whether timer A is done: A = 1 and NZ when it is, A = 0 and Z when not (guess). A repeating
+; timer then counts again; a timer that does not repeat stays done until it is freed.
+timer_test:
+        push    hl
+        call    timer_slot
+        bit     5, (hl)
+        jr      z, 1f
+        bit     6, (hl)
+        jr      z, 2f
+        res     5, (hl)
+2:      pop     hl
+        ld      a, 1
+        or      a
+        ret
+1:      pop     hl
+        xor     a
+        ret
+
+; Frees timer A.
+timer_free:
+        push    hl
+        call    timer_slot
+        ld      a, (hl)
+        and     0x10
+        ld      (hl), a
+        pop     hl
+        ret
+
+; Counts down each timer in use, once a frame: one that reaches 0 is done, and one that repeats
+; starts again from its frames in the second table.
+timer_tick:
+        push    af
+        push    bc
+        push    de
+        push    hl
+        ld      hl, (timers)
+        ld      a, h
+        or      l
+        jr      z, 9f                   ; no table yet
+        ld      b, 0
+1:      ld      a, (hl)
+        bit     7, a
+        jr      z, 8f
+        bit     6, a
+        jr      nz, 7f                  ; a repeating timer always counts
+        bit     5, a
+        jr      nz, 8f                  ; done, and it does not repeat
+7:      inc     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        dec     de
+        ld      (hl), d
+        dec     hl
+        ld      (hl), e
+        dec     hl
+        ld      a, d
+        or      e
+        jr      nz, 8f
+        set     5, (hl)
+        bit     6, (hl)
+        jr      z, 8f
+        push    hl                      ; a repeating timer: its frames again
+        ld      hl, (reloads)
+        ld      a, b
+        add     a, a
+        add     a, l
+        ld      l, a
+        jr      nc, 2f
+        inc     h
+2:      ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        pop     hl
+        inc     hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        dec     hl
+        dec     hl
+8:      bit     4, (hl)
+        jr      nz, 9f
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     b
+        jr      1b
+9:      pop     hl
+        pop     de
+        pop     bc
+        pop     af
+        ret
+
+; Turns the VDP's frame interrupt on, keeping the rest of register 1 (guess). Donkey Kong never
+; writes register 1 with its interrupt bit, yet its game runs from its NMI handler, and it calls
+; this, with nothing of its own in the registers, right after it turns the display on
+; (cvemu-dev os7). Turning the bit on in every write to register 1 instead stops Popeye, Pitfall
+; II and four others, which turn it on themselves when they are ready.
+nmi_on:
+        push    bc
+        ld      a, (reg1)
+        or      0x20
+        ld      c, a
+        ld      b, 1
+        call    write_register
+        pop     bc
+        ret
 
 ; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
 ; (or $3FFF) and A=0, to clear all 16 KB, and with other spans later (cvemu-dev os7: 111 games).
@@ -552,6 +762,7 @@ write_vram:
         jr      nz, 1b
         ret
 
+        .org    0x1105, 0xC9                ; the end of our code's room (an error if it is past)
         .include "font.s"
 
 ; ---------------------------------------------------------------------------------------------
@@ -610,9 +821,7 @@ write_vram:
         ret                     ; $1F97: not written yet
         nop
         nop
-        ret                     ; $1F9A: not written yet
-        nop
-        nop
+        jp      nmi_on          ; $1F9A
         ret                     ; $1F9D: not written yet
         nop
         nop
@@ -651,21 +860,11 @@ write_vram:
         ret                     ; $1FC4: not written yet
         nop
         nop
-        ret                     ; $1FC7: not written yet
-        nop
-        nop
-        ret                     ; $1FCA: not written yet
-        nop
-        nop
-        ret                     ; $1FCD: not written yet
-        nop
-        nop
-        ret                     ; $1FD0: not written yet
-        nop
-        nop
-        ret                     ; $1FD3: not written yet
-        nop
-        nop
+        jp      timer_init      ; $1FC7
+        jp      timer_free      ; $1FCA
+        jp      timer_start     ; $1FCD
+        jp      timer_test      ; $1FD0
+        jp      timer_tick      ; $1FD3
         ret                     ; $1FD6: not written yet
         nop
         nop

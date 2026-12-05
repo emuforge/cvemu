@@ -140,7 +140,15 @@ impl Console {
             if from >= 0x2000 && to < 0x2000 && !passed_on && !returned {
                 // Read without choosing a bank.
                 let stack = [0, 1, 2, 3].map(|at| self.bus.memory(self.cpu.sp.wrapping_add(at)));
-                if seen(Trace::Entry { from, cpu: &self.cpu, stack }) == Seen::Return {
+                let near = |at: u16| {
+                    let mut bytes = [0; 16];
+                    for (i, byte) in bytes.iter_mut().enumerate() {
+                        *byte = self.bus.memory(at.wrapping_add(i as u16));
+                    }
+                    bytes
+                };
+                let memory = [near(self.cpu.hl), near(self.cpu.de), near(self.cpu.ix)];
+                if seen(Trace::Entry { from, cpu: &self.cpu, stack, memory }) == Seen::Return {
                     // As a RET: the address on the stack.
                     self.cpu.pc = u16::from_le_bytes([stack[0], stack[1]]);
                     self.cpu.sp = self.cpu.sp.wrapping_add(2);
@@ -152,6 +160,12 @@ impl Console {
         let now = self.cpu.cycles();
         self.bus.vdp.run_to(now * VDP_CLOCKS);
         self.bus.psg.run_to(now);
+    }
+
+    /// **For developers:** the VDP's 8 registers.
+    #[must_use]
+    pub fn vdp_registers(&self) -> [u8; 8] {
+        self.bus.vdp.registers()
     }
 
     /// **For developers:** what the Z80 would read at `address`, without choosing a bank.
@@ -247,6 +261,8 @@ pub enum Trace<'a> {
         cpu: &'a Cpu,
         /// The four bytes on the stack.
         stack: [u8; 4],
+        /// The 16 bytes at HL, DE and IX then.
+        memory: [[u8; 16]; 3],
     },
     /// The instruction at `pc` read a controller at `port`, the joystick half or the keypad's.
     Controller {
