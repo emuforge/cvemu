@@ -965,6 +965,11 @@ write_vram:
         .org    0x1979, 0xC9
         jp      options
 
+; $1B1D: where table A is in video memory, HL, as $1FB8. Blockade Runner calls it with A = 4 and
+; HL = $1000 (the colours), then A = 1 and HL = $2000 (the sprites' patterns), when a game starts.
+        .org    0x1B1D, 0xC9
+        jp      set_table
+
 ; $1BA3: read items of a table, as $1FBB. Aquattack and Sewer Sam call it with A = 2, the names,
 ; IY = $1F or $20 items and HL in their RAM, and then read that RAM.
         .org    0x1BA3, 0xC9
@@ -977,6 +982,11 @@ write_vram:
         jp      put_table
         .org    0x1C4F, 0xC9
         jp      put_table
+
+; $1C82: write A sprites, as $1FC4. Blockade Runner fills its order list at $7040 (the word at its
+; $8004) with 0 to 31 and calls it with A = $20 in each frame; its sprites are at $7080 ($8002).
+        .org    0x1C82, 0xC9
+        jp      wr_spr_nm_tbl
 
 ; $1CCA: write C to VDP register B, as $1FD9. Seven games: B = 1 with C = $82, $C2, $C3, and B = 7.
         .org    0x1CCA, 0xC9

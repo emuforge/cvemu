@@ -119,6 +119,8 @@ mostly a routine that other games reach through the table. `os7::DOORS` lists th
 | $18F7 | mode II with mode I's tables, whole | TOMARC writes register 0 = 2 and calls it, and showed only the first third of its screen without it |
 | $1968, $196B | wait 1,200 steps; wait HL steps of near 6,000 cycles | Aquattack moves its songs on once in a loop that waits 9 steps, so a step is near a tenth of a frame if its songs keep time (a guess); $1968 loads HL and goes on into $196B, and comes after a title or a message (2 seconds: a guess) |
 | $1979 | $1F7C, the option screen | Cosmic Crisis, Meteoric Shower and Strike It! then wait for a key from 1 to 8 |
+| $1B1D | $1FB8, where a table is | Blockade Runner: A = 4 with HL = $1000, A = 1 with HL = $2000 |
+| $1C82 | $1FC4, write A sprites in the order at $8004 | Blockade Runner fills $7040 (its $8004) with 0 to 31, and calls it with A = $20 each frame |
 | $1BA3, $1C27, $1C4F | $1FBB and $1FBE, items of a table | Sewer Sam copies the font with A = 3, DE = $1D, HL = $158B, IY = $A0 |
 | $1CCA | $1FD9, a VDP register | B = 1 with C = $82, $C2, $C3 |
 | $1D01, $1D3E | $1FDF and $1FE2, video memory | Strike It! reads a pattern into RAM and writes it back elsewhere |
