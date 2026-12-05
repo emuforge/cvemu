@@ -19,3 +19,6 @@ The notices its license asks to keep are in `licenses/`.
 
 Test programs, hardware documentation and parts from elsewhere, each with its
 authors, license, address and what it was used for.
+
+- This software is based in part on the work of the Independent JPEG Group (through the
+  `jpeg-encoder` crate, which writes screenshots).
