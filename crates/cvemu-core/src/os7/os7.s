@@ -870,9 +870,7 @@ write_vram:
         jp      controller_scan ; $1F76
         jp      decoder         ; $1F79
         jp      options         ; $1F7C
-        ret                     ; $1F7F: not written yet
-        nop
-        nop
+        jp      load_ascii      ; $1F7F
         jp      fill_vram       ; $1F82
         jp      mode_1          ; $1F85
         ret                     ; $1F88: not written yet

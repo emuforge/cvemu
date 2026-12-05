@@ -93,6 +93,27 @@ controller_scan:
         pop     af
         ret
 
+; $1F7F: our font as characters $20 to $7F of the pattern table, at their ASCII codes. 66 games
+; call it; Pitfall II calls it in mode II and then reads 10 characters back from $0180, its
+; digits "0" to "9" ($30 x 8), to use them itself.
+load_ascii:
+        push    af
+        push    bc
+        push    de
+        push    hl
+        push    iy
+        ld      a, 3
+        ld      de, 0x20
+        ld      hl, 0x15A3              ; the font (font.s)
+        ld      iy, 0x60
+        call    put_table
+        pop     iy
+        pop     hl
+        pop     de
+        pop     bc
+        pop     af
+        ret
+
 ; $1F85: graphics mode I, with the tables where games then use them: names at $1800, patterns at
 ; $0000, colours at $2000, sprite attributes at $1B00 and sprite patterns at $3800; the display
 ; off. 72 games call it. After it, James Bond 007 fills $10 bytes of colours at $2000, and Fall
