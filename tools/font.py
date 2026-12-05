@@ -119,6 +119,17 @@ GLYPHS = {
 }
 
 
+# Before the space, three more: games put $1D before a year ("\x1d 1984 COLECO") and $1E $1F after
+# a title ("ZAXXON\x1e\x1f/PRESENTS", in 60 cartridges' own text), so a copyright sign and a
+# trademark sign over two cells; Sewer Sam, Aquattack, Flipper Slipper, Sector Alpha and Super
+# Cross Force copy them from $158B on.
+SIGNS = {
+    0x1D: ".###.|#...#|#.###|#.#.#|#.###|#...#|.###.",
+    0x1E: "#####|..#..|..#..|..#..|.....|.....|.....",
+    0x1F: "#...#|##.##|#.#.#|#...#|.....|.....|.....",
+}
+
+
 def rows(glyph: str) -> list[int]:
     """The 8 bytes of a glyph: 7 rows, the dots from bit 7 (column 0) on, then an empty row."""
     lines = glyph.split("|")
@@ -128,12 +139,13 @@ def rows(glyph: str) -> list[int]:
 
 def main() -> None:
     out = [
-        "; Written by tools/font.py: cvemu's own font, ASCII $20 to $7F, 8 bytes each. Do not edit.",
-        "        .org    0x15A3, 0xC9",
+        "; Written by tools/font.py: cvemu's own font, $1D to $7F, 8 bytes each. Do not edit.",
+        "        .org    0x158B, 0xC9",
     ]
-    for code in range(0x20, 0x80):
-        data = ", ".join(f"0x{b:02X}" for b in rows(GLYPHS[chr(code)]))
-        label = repr(chr(code)) if code < 0x7F else "DEL"
+    for code in range(0x1D, 0x80):
+        glyph = SIGNS[code] if code < 0x20 else GLYPHS[chr(code)]
+        data = ", ".join(f"0x{b:02X}" for b in rows(glyph))
+        label = {0x1D: "(c)", 0x1E: "T of TM", 0x1F: "M of TM", 0x7F: "DEL"}.get(code, repr(chr(code)))
         out.append(f"        .byte   {data}   ; ${code:02X} {label}")
     path = Path(__file__).resolve().parent.parent / "crates/cvemu-core/src/os7/font.s"
     path.write_text("\n".join(out) + "\n")
