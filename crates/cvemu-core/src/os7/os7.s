@@ -19,9 +19,6 @@
 ; owner's decision, 2026-12-05) and then from the scan; the rest are ours, at places that no
 ; game uses.
 param   =       0x73BA                  ; arguments of the entries that take them after the CALL
-r_tab   =       0x73BA                  ; $1F6A's (it has none after the CALL)
-r_mode2 =       0x73BB
-r_count =       0x73BC
 reg0    =       0x73C3                  ; what was last written to VDP register 0
 reg1    =       0x73C4                  ; and to register 1
 vdpstat =       0x73C5
@@ -74,6 +71,21 @@ reset:
         jp      0x801B
         .org    0x0038, 0xC9
         jp      0x801E
+
+; ---------------------------------------------------------------------------------------------
+; Doors. Some games call addresses inside OS7 and not its table of entries at $1F61: mostly
+; third-party games, a few by the same hands (Aquattack, Sewer Sam and Blockade Runner share most
+; of their code; so do TOMARC the Barbarian and Word Feud). Each such address in ours holds a jump
+; to the routine that the game wants there, which the registers that it passes and what it does
+; next show to be one that games also reach through the table (cvemu-dev os7, and the game's own
+; code at the call). Each door's comment says what shows it. os7.rs lists them, and tests that
+; each is still a door.
+; ---------------------------------------------------------------------------------------------
+
+; $003B: the random numbers. Aquattack (11 calls; at $8A15 and $8A24) calls it and then reads
+; $73C8, their state, and ANDs it with 7 and 3.
+        jp      random
+
         .org    0x0066, 0xC9
         jp      0x8021
 
@@ -87,27 +99,52 @@ reset:
         .word   0x1623                  ; "0"
 
 
-; A few games call addresses inside OS7 that are not in its table of entries ($0213, $023B,
-; $025E, $080B and others between $1105 and $1D3E, at most 7 games each), and about 30 read the
-; bytes at $0069 to $006D (cvemu-dev os7). Our code is therefore from $0900 to before $1105, and
-; every byte that is not ours yet is a RET, so that a call to it returns at once (os7.rs tests
-; that those addresses are still RETs).
-        .org    0x0260, 0xC9
+; Our code is between the doors. Every byte that is neither is a RET, so that a call to an address
+; that no door is at yet returns at once.
+
+; $0213: the songs' set-up, B areas and the table at HL. Aquattack: B = $0A, HL = $90EA, a table
+; of 4-byte entries as Donkey Kong's (at $B22E, before its first songs).
+        .org    0x0213, 0xC9
+        jp      sound_init
+
+; $023B: the sound off. Castelo, Frantic Freddy, Antarctic Adventure, Blockade Runner and Sewer Sam
+; call it first of all, after their stack (Castelo then sets channel 3's tone itself); a guess
+; that does no harm in any of them.
+        .org    0x023B, 0xC9
+        jp      sound_off
+
+; $025E: start song B. Aquattack has it at RST $20 ($8015) and calls it with B = 3, 4, 5, 9,
+; $0F, $12, $14, $15 after its set-up; Sewer Sam at RST $08; Blockade Runner calls it 18 times.
+        .org    0x025E, 0xC9
+        jp      play_it
+
+; $027F and $0300: the songs once a frame. Aquattack takes no NMI, and calls these two one after
+; the other ($B15C, $BB41), in a loop that waits with $196B and ends when its song's area says
+; that the song is over ($7200 = $FF, as ours marks it): send the sound to the chip, and move the
+; songs on.
+        .org    0x027F, 0xC9
+        jp      play_songs
+        .org    0x0300, 0xC9
+        jp      sound_man
+
+        .org    0x0303, 0xC9
         .include "objects.s"
-        .org    0x080B, 0xC9            ; Omega Race calls $080B (an error if objects.s reaches it)
+        .include "helpers.s"
+
+; $07C1: Boulder Dash jumps here once, with HL = $07C1, after reading OS7's bytes itself; what it
+; wants is not known, and a RET lets it go on.
+        .org    0x07C1, 0xC9
+
+; $080B: B rows of C names from HL, at row D and column E of the name table. Omega Race writes
+; its option screen so (at $9245: B = 1, C = the length of each line, D the row, E the column,
+; and the text after them); Destructor writes 12 rows of 21 at row 6, column 6, whose text has
+; its lines 21 characters apart.
+        .org    0x080B, 0xC9
+        jp      put_block
 
         .org    0x0900, 0xC9
 start:
-        ; Silence: each of the four channels of the sound chip to its lowest volume (TI's SN76489
-        ; data sheet: a latch byte %1cc1vvvv with volume $F is off).
-        ld      a, 0x9F
-        out     (0xFF), a
-        ld      a, 0xBF
-        out     (0xFF), a
-        ld      a, 0xDF
-        out     (0xFF), a
-        ld      a, 0xFF
-        out     (0xFF), a
+        call    sound_off
         ; OS7's own RAM, from $73B9 up, starts at 0 (ours: so that no table is set up).
         ld      hl, 0x73B9
         ld      b, 0x400 - 0x3B9
@@ -843,11 +880,110 @@ write_vram:
         ret
 
         .include "video.s"
+        .include "pascal.s"
 
+; $1105: Blockade Runner calls it once, after $023B, at its start, with nothing in its registers;
+; what it wants is not known, and a RET lets it go on.
         .org    0x1105, 0xC9                ; the end of our code's room (an error if it is past)
-        .org    0x11AB, 0xC9                ; games call $1105, $114A, $119D and $11AA
+
+; $114A: both controllers into $73EE to $73F1, as $1F76. Castelo calls it with HL = $73EE and reads
+; (HL) after it, twice until the two agree; Blockade Runner and Cosmic Crisis read $73EE to $73F1
+; after it. controller_scan keeps HL.
+        .org    0x114A, 0xC9
+        jp      controller_scan
+
+; $118B: the controllers' decoder, as $1F79. Strike It!, Cosmic Crisis and Meteoric Shower call it
+; with HL = $0001 and $0101 and take L as the key (1 to 8, $0A and $0B).
+        .org    0x118B, 0xC9
+        jp      decoder
+
+; $119D and $11AA: the decoder for controller H, the stick's half and the keypad's: Castelo sets H
+; = 0 only, takes L as the key after $11AA, and compares A with $40, the button, after both.
+        .org    0x119D, 0xC9
+        ld      l, 0
+        call    decoder
+        ld      a, h
+        ret
+        .org    0x11AA, 0xC9
+        ld      l, 1
+        call    decoder
+        ld      a, h
+        ret
+
         .include "sound.s"
         .include "font.s"
+
+; $18D4: fill video memory (as $1F82: HL the address, DE how many, A the value). Aquattack,
+; Castelo, Strike It! and four others clear all of it with HL = 0, DE = $4000, A = 0 first, then
+; the name table, HL = $1800, DE = $0300.
+        .org    0x18D4, 0xC9
+        jp      fill_vram
+
+; $18E9: graphics mode I and its tables, as $1F85. Aquattack, Sewer Sam and Blockade Runner call it
+; after they clear video memory, and then copy patterns, names and colours into tables 1 to 4 with
+; $1C27, which they never set up themselves.
+        .org    0x18E9, 0xC9
+        jp      mode_1
+
+; $18F7: graphics mode II and its tables (helpers.s).
+        .org    0x18F7, 0xC9
+        jp      mode_2
+
+; $1968 and $196B: waits ($196B: HL steps, helpers.s). $1968 is three bytes before it, and waits
+; as long each time: TOMARC the Barbarian and Word Feud show their titles, turn the display on and
+; call it, then go on to their games; It's Only Rock 'N' Roll calls it 19 times, each after it
+; puts a picture or a message on the screen. Ours loads 1,200 steps, about 2 seconds (a guess), and
+; goes on into $196B.
+        .org    0x1968, 0xC9
+        ld      hl, 1200
+        jp      delay
+
+; $1979: the game option screen, as $1F7C. Cosmic Crisis, Meteoric Shower and Strike It! turn the
+; display off, call it, turn it on, and wait for a key from 1 to 8.
+        .org    0x1979, 0xC9
+        jp      options
+
+; $1BA3: read items of a table, as $1FBB. Aquattack and Sewer Sam call it with A = 2, the names,
+; IY = $1F or $20 items and HL in their RAM, and then read that RAM.
+        .org    0x1BA3, 0xC9
+        jp      get_vram
+
+; $1C27 and $1C4F: put items into a table, as $1FBE. Sewer Sam and Blockade Runner have $1C27 at RST
+; $28, Aquattack $1C4F, with the same registers: A = 3, DE = $1D, HL = $158B, IY = $A0 to copy the
+; font, then sprites (A = 1), names (2) and colours (4).
+        .org    0x1C27, 0xC9
+        jp      put_table
+        .org    0x1C4F, 0xC9
+        jp      put_table
+
+; $1CCA: write C to VDP register B, as $1FD9. Seven games: B = 1 with C = $82, $C2, $C3, and B = 7.
+        .org    0x1CCA, 0xC9
+        jp      write_register
+
+; $1D01 and $1D3E: copy BC bytes from HL to video memory at DE, and back, as $1FDF and $1FE2.
+; Strike It! reads 8 bytes of a pattern from $0180 into $7164 with $1D3E and writes them to $0480
+; with $1D01; Tank Wars copies $0310 bytes to $0300; five games in all.
+        .org    0x1D01, 0xC9
+        jp      write_vram
+        .org    0x1D3E, 0xC9
+        jp      read_vram
+
+; $1D57: the VDP's status, as $1FDC. Sewer Sam ANDs it with $80, the frame's bit, at $A578;
+; Aquattack calls it after the songs in its loop, which takes no NMI.
+        .org    0x1D57, 0xC9
+        jp      read_status
+
+; $1D5A, $1D60 and $1D66: mirror, turn upside down, and turn a quarter, with the registers of
+; $1F6A: A = 3, DE the first item, HL where the new ones go, BC how many. Blockade Runner makes
+; two sets from its 8 items at $90, at $98 with $1D66 and at $A0 with $1D5A; Sewer Sam mirrors.
+; Which is which follows the table's order, $1F6A, $1F6D and $1F70, 6 bytes apart here as 3 there
+; (a guess).
+        .org    0x1D5A, 0xC9
+        jp      reflect_vertical
+        .org    0x1D60, 0xC9
+        jp      reflect_horizontal
+        .org    0x1D66, 0xC9
+        jp      rotate_90
 
 ; ---------------------------------------------------------------------------------------------
 ; The entries that games call, 3 bytes apart from $1F61 to $1FFD (cvemu-dev os7: 33 addresses,
@@ -858,12 +994,8 @@ write_vram:
         jp      p_activate      ; $1F64
         jp      p_putobj        ; $1F67
         jp      reflect_vertical; $1F6A
-        ret                     ; $1F6D: not written yet
-        nop
-        nop
-        ret                     ; $1F70: not written yet
-        nop
-        nop
+        jp      reflect_horizontal; $1F6D
+        jp      rotate_90       ; $1F70
         ret                     ; $1F73: not written yet
         nop
         nop

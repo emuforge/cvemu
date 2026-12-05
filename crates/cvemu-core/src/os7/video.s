@@ -185,47 +185,70 @@ read_vram:
 ; in hand are kept in the game's work buffer, the address at $8006 (guess: it is Donkey Kong's
 ; $7000, and nothing else of its own is there).
 reflect_vertical:
-        push    af
         push    bc
+        ld      c, 0
+        jr      transform
+
+; $1F6D: as $1F6A, with each item upside down, and in mode II its colours too (guess: a row's
+; colours go with the row). Blockade Runner reaches it through $1D60. That this entry turns items
+; upside down came first from an agent's general knowledge of OS7.
+reflect_horizontal:
+        push    bc
+        ld      c, 1
+        jr      transform
+
+; $1F70: as $1F6A, with each item turned a quarter clockwise (which way is a guess), and in mode II
+; its colours as they are. Blockade Runner reaches it through $1D66. That this entry turns items
+; came first from an agent's general knowledge of OS7.
+rotate_90:
+        push    bc
+        ld      c, 2
+
+; Items of table A from DE on, as C says (0 mirrored, 1 upside down, 2 turned), to HL on; how many
+; is the BC that the entry pushed. All that it keeps is on the caller's stack, as IX's frame says:
+; Super Cobra keeps its stack at $73DD, inside the RAM above $73B9 where ours has its variables,
+; and lost its picture while this kept its own there.
+transform:
         push    de
         push    hl
         push    ix
         push    iy
-        ld      (r_tab), a
-        ld      (r_count), bc
-        ld      a, b
-        or      c
+        push    af
+        ld      b, a
+        push    bc
+        ld      ix, 0
+        add     ix, sp                  ; (IX+0) the kind, (IX+1) the table, (IX+12) how many
+        ld      a, (ix+12)
+        or      (ix+13)
         jr      z, 9f
-        xor     a
-        ld      (r_mode2), a
         ld      b, 1
-        ld      a, (r_tab)
-        cp      3
-        jr      nz, 1f
-        ld      a, (reg0)
-        and     0x02
-        ld      (r_mode2), a
+        call    chars_mode2
         jr      z, 1f
         ld      b, 3
 1:      push    bc                      ; for each third
         push    de
         push    hl
-        ld      bc, (r_count)
+        ld      c, (ix+12)
+        ld      b, (ix+13)
 2:      push    bc
         push    de
         push    hl
-        ld      a, (r_tab)
-        call    flip_item               ; DE's pattern to HL's, mirrored
+        ld      a, (ix+1)
+        call    flip_item               ; DE's pattern to HL's, mirrored or turned
         pop     hl
         pop     de
-        ld      a, (r_mode2)
-        or      a
+        call    chars_mode2
         jr      z, 3f
         push    de
         push    hl
+        ld      a, (ix+0)
+        cp      1
         ld      a, 4
-        call    copy_item               ; and its colours as they are
-        pop     hl
+        jr      nz, 31f
+        call    flip_item               ; and its colours upside down too
+        jr      32f
+31:     call    copy_item               ; or as they are
+32:     pop     hl
         pop     de
 3:      inc     de
         inc     hl
@@ -240,32 +263,87 @@ reflect_vertical:
         inc     h
         inc     d
         djnz    1b
-9:      pop     iy
+9:      pop     bc
+        pop     af
+        pop     iy
         pop     ix
         pop     hl
         pop     de
         pop     bc
-        pop     af
         ret
 
-; Item DE of table A, mirrored, as item HL (8 bytes, through the work buffer).
+; NZ when the frame's table is the patterns in graphics mode II, which has them in each third.
+chars_mode2:
+        ld      a, (ix+1)
+        cp      3
+        jr      z, 1f
+        xor     a
+        ret
+1:      ld      a, (reg0)
+        and     0x02
+        ret
+
+; Item DE of table A as item HL, as transform's frame at IX says: mirrored (0), upside down (1) or
+; turned a quarter clockwise (2), 8 bytes through the work buffer.
 flip_item:
         push    bc
         push    hl
         push    af
         call    read_item
         ld      hl, (0x8006)
+        ld      a, (ix+0)
+        or      a
+        jr      z, 10f
+        dec     a
+        jr      z, 20f
+        ; A quarter clockwise: row R of the new item is column R of the old, read from the bottom
+        ; row up, left to right (the old top row becomes the new right column).
         ld      c, 8
-1:      ld      a, (hl)
+1:      push    hl
         ld      b, 8
-2:      rla
-        rr      e
+2:      sla     (hl)                    ; the old row's next column, left first
+        rr      e                       ; the top row's ends in bit 0
+        inc     hl
         djnz    2b
+        pop     hl
+        push    de
+        dec     c
+        jr      nz, 1b
+        ld      de, 7                   ; the new rows, last first
+        add     hl, de
+        ld      b, 8
+3:      pop     de
+        ld      (hl), e
+        dec     hl
+        djnz    3b
+        jr      30f
+20:     ; Upside down: the rows the other way round.
+        ld      d, h
+        ld      e, l
+        ld      bc, 7
+        add     hl, bc
+        ld      b, 4
+21:     ld      a, (de)
+        ld      c, (hl)
+        ld      (hl), a
+        ld      a, c
+        ld      (de), a
+        inc     de
+        dec     hl
+        djnz    21b
+        jr      30f
+10:     ; Mirrored: each row's bits the other way round.
+        ld      c, 8
+11:     ld      a, (hl)
+        ld      b, 8
+12:     rla
+        rr      e
+        djnz    12b
         ld      (hl), e
         inc     hl
         dec     c
-        jr      nz, 1b
-        pop     af
+        jr      nz, 11b
+30:     pop     af
         pop     de
         call    write_item
         pop     bc

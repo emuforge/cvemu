@@ -45,7 +45,16 @@ cvemu has its own OS7 (the console's program), written from what games do
 4. **Write the routine**, with a comment that says what the game shows; check it against a
    picture or a video of the game on a ColecoVision (`ffmpeg` frames, `magick ... +append`), and
    that the game's earlier parts still do as before.
-5. **Commit** each finding on its own, with `docs/hw/os7.md` up to date.
+5. **Compare** with the OS7 before the change, in every game that calls what changed and some
+   others: `tools/os7-compare.sh FOLDER OUT -- "Game (USA)" ...` puts each game's pictures with
+   the earlier OS7 over those with the new one.
+6. **Commit** each finding on its own, with `docs/hw/os7.md` up to date.
+
+A game that calls an address inside OS7, and not its table at $1F61, mostly wants a routine that
+the table has: compare the registers that it passes and what it does next with the table's
+entries, and put a door there (`os7.s`, `os7::DOORS`). A routine keeps what it works with in
+registers or on the caller's stack, and not in OS7's RAM above $73B9: some games keep their stack
+there (Super Cobra at $73DD).
 
 ## This documentation
 

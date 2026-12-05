@@ -9,19 +9,34 @@
 pub static OS7: [u8; 0x2000] = *include_bytes!("os7/os7.bin");
 
 /// Addresses inside OS7 that games call directly, and not through its table of entries
-/// (cvemu-dev os7, over the 157 retail cartridges). Until we know what each does, each is a RET.
-pub const CALLED_DIRECTLY: [u16; 19] = [
-    0x0213, 0x023B, 0x025E, 0x080B, 0x1105, 0x114A, 0x119D, 0x11AA, 0x18D4, 0x18E9, 0x18F7, 0x1968,
-    0x196B, 0x1AE1, 0x1C27, 0x1C4F, 0x1CCA, 0x1D01, 0x1D3E,
+/// (cvemu-dev os7, and the games' own code), where ours has a door: a jump to the routine that
+/// the game wants there (`os7.s` says what shows each). $1968 loads HL and goes on into $196B.
+pub const DOORS: [u16; 27] = [
+    0x003B, 0x0213, 0x023B, 0x025E, 0x027F, 0x0300, 0x080B, 0x114A, 0x118B, 0x119D, 0x11AA, 0x18D4,
+    0x18E9, 0x18F7, 0x1968, 0x196B, 0x1979, 0x1BA3, 0x1C27, 0x1C4F, 0x1CCA, 0x1D01, 0x1D3E, 0x1D57,
+    0x1D5A, 0x1D60, 0x1D66,
 ];
+
+/// Addresses that games call directly whose routine is not known yet: each is a RET, so that the
+/// game goes on.
+pub const UNKNOWN: [u16; 3] = [0x07C1, 0x1105, 0x1AE1];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn each_door_jumps_or_loads_hl() {
+        for at in DOORS {
+            let op = OS7[usize::from(at)];
+            // JP, LD HL ($1968), or LD L ($119D and $11AA, the decoder's two halves).
+            assert!(matches!(op, 0xC3 | 0x21 | 0x2E), "${at:04X} holds ${op:02X}");
+        }
+    }
+
+    #[test]
     fn what_games_call_directly_returns_until_it_is_written() {
-        for at in CALLED_DIRECTLY {
+        for at in UNKNOWN {
             assert_eq!(OS7[usize::from(at)], 0xC9, "${at:04X}");
         }
     }

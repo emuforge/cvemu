@@ -11,9 +11,11 @@ and a video of games on a ColecoVision. **An agent's general knowledge of OS7 ma
 guess** (the owner's decision, 2026-12-05): what a routine is for, or where a variable is. A guess
 is kept only when a game bears it out in our tools, and the comment says what the game shows.
 
-It is Z80 assembly in `crates/cvemu-core/src/os7/`: `os7.s`, with `objects.s` (from $0260) and
-`video.s` included, assembled by `tools/os7.sh` (binutils for the Z80) to `os7.bin`, which is
-committed. `tools/font.py` makes its font.
+It is Z80 assembly in `crates/cvemu-core/src/os7/`: `os7.s`, with `objects.s` and `helpers.s`
+(from $0303), `video.s` and `pascal.s` (after os7.s's own, from $0900), `sound.s` and `font.s`
+included, assembled by `tools/os7.sh` (binutils for the Z80) to `os7.bin`, which is committed.
+Our code goes between the doors below, and every other byte is a RET. `tools/font.py` makes its
+font.
 
 ## How it is found
 
@@ -35,6 +37,11 @@ write sprites in the game's order; $73C8, the random numbers' state (40 games); 
 $73EC, the spinners (only Pitstop and Bump 'n' Jump, which come with the steering wheel);
 $73F2 to $73FB, the five tables' addresses. Ours has them there. The rest of $73B9 to $73FF is
 ours, at places no game uses.
+
+Some games keep their stack inside that RAM: Super Cobra at $73DD. A routine that such a game
+calls may keep nothing of its own there, as its stack runs over it: ours of $1F6A, $1F6D and
+$1F70 lost Super Cobra its picture while it kept its table and count at $73BA, and now keeps them
+on the caller's stack.
 
 ## Arguments after the CALL
 
@@ -71,11 +78,51 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1FE5, $1FE8 | the write queue (A entries at HL); draw what is in it | Donkey Kong: 10 entries at $70A3, 30 bytes before its next variable, $1FE8 once in each NMI, $73C6 set |
 | $1FF7, $1FFA | load an object's graphics (with carry); draw it at its status' frame, x and y | Donkey Kong's objects, below |
 | $1F6A | mirror A's items DE on, BC of them, to HL on, each 8 x 8 item as it is | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way; Pitfall! mirrors its 16 x 16 sprites two items at a time and swaps their halves itself |
+| $1F6D, $1F70 | as $1F6A, each item upside down (in mode II its colours too), or turned a quarter clockwise | what they are came first from an agent's general knowledge of OS7; Chuck Norris - Superkicks draws its tree's trunk whole and even with them, and jagged without; which way the turn goes is a guess |
 | $1F85 | graphics mode I, names $1800, patterns $0000, colours $2000, sprite attributes $1B00, sprite patterns $3800, display off | 72 games; after it James Bond 007 fills $10 bytes of colours at $2000 (mode I's table is 32), Evolution ends its sprites at $1B00, Pitfall! loads sprites and names through $1FBE |
 | $1F7F | our font as characters $20-$7F of the pattern table, at their ASCII codes | 66 games; Pitfall II, in mode II, then reads its digits back from $0180 ($30 x 8), and draws its title in it |
 | $1F76 | both controllers into $73EE-$73F1: the sticks, then the keypads, as $1F79 gives them | 37 games; Pitfall! tests $73EE AND $0F, others $73EE/$73EF AND $40 and the keypads' low 4 bits against $0F |
 | $1F61, $1FD6, $1FEE, $1FF1, $1FF4 | songs, below | Donkey Kong's 13 songs; 85 to 128 games call these |
 | $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
+
+## Doors: addresses inside OS7 that games call
+
+Some games call addresses inside OS7, and not its table at $1F61: mostly third-party games, and a
+few by the same hands (Aquattack, Sewer Sam and Blockade Runner share most of their code; so do
+TOMARC the Barbarian and Word Feud). Each such address in ours is a door: a jump to the routine
+that the game wants there. The registers that it passes and what it does next show which one,
+mostly a routine that other games reach through the table. `os7::DOORS` lists them and tests them.
+
+| Door | Goes to | What shows it |
+|---|---|---|
+| $003B | $1FFD, random numbers | Aquattack reads $73C8 after it and ANDs it with 7 and 3 |
+| $0213, $025E | $1FEE and $1FF1, songs | Aquattack: B = $0A, HL its song table; then B = a song, at its RST $20 |
+| $023B | the sound off | five games call it first of all; a guess that harms none |
+| $027F, $0300 | $1F61 and $1FF4, the songs once a frame | Aquattack takes no NMI and calls them in a loop until its song's area holds $FF, song over |
+| $080B | B rows of C names from HL, at row D and column E | Omega Race's option text, each line with its length and place before it; Destructor's 12 rows of 21 |
+| $114A | $1F76, both controllers into $73EE-$73F1 | Castelo reads (HL) = $73EE after it |
+| $118B, $119D, $11AA | $1F79, the decoder; for controller H, the stick's half and the keypad's, A = the button | Strike It! takes L as the key; Castelo compares A with $40 |
+| $18D4 | $1F82, fill video memory | HL = 0, DE = $4000, A = 0 first, in seven games |
+| $18E9 | $1F85, mode I | Aquattack, Sewer Sam and Blockade Runner then put items into tables 1 to 4, which they never set up |
+| $18F7 | mode II with mode I's tables, whole | TOMARC writes register 0 = 2 and calls it, and showed only the first third of its screen without it |
+| $1968, $196B | wait 1,200 steps; wait HL steps of near 6,000 cycles | Aquattack moves its songs on once in a loop that waits 9 steps, so a step is near a tenth of a frame if its songs keep time (a guess); $1968 loads HL and goes on into $196B, and comes after a title or a message (2 seconds: a guess) |
+| $1979 | $1F7C, the option screen | Cosmic Crisis, Meteoric Shower and Strike It! then wait for a key from 1 to 8 |
+| $1BA3, $1C27, $1C4F | $1FBB and $1FBE, items of a table | Sewer Sam copies the font with A = 3, DE = $1D, HL = $158B, IY = $A0 |
+| $1CCA | $1FD9, a VDP register | B = 1 with C = $82, $C2, $C3 |
+| $1D01, $1D3E | $1FDF and $1FE2, video memory | Strike It! reads a pattern into RAM and writes it back elsewhere |
+| $1D57 | $1FDC, the VDP's status | Sewer Sam ANDs it with $80 |
+| $1D5A, $1D60, $1D66 | $1F6A, $1F6D, $1F70 | the same registers; the order follows the table's (a guess) |
+
+$07C1, $1105 and $1AE1 are still RETs: Boulder Dash jumps to $07C1 once, Blockade Runner calls
+$1105 once at its start, and the ColecoVision Monitor Test calls $1AE1; what they want is not
+known.
+
+**Boulder Dash takes its random numbers from OS7's own bytes:** each time, it adds the bytes at
+two pointers that walk through $0000-$10FF ($925E). It uncovers each cave in a random order, in a
+loop that takes no frames until a number fits, so what it does changes with any change to our
+OS7, and only Coleco's bytes give what it does on a ColecoVision. With ours before the doors it
+showed its first cave and then stopped at "PLAYER 01"; with the doors, the loop never ends and
+the cave stays covered.
 
 ## Objects
 
@@ -143,6 +190,6 @@ death (12, 13) so; how it sounds against the video is still to be heard.
 
 ## Not written yet
 
-- The kinds of objects that Donkey Kong does not have, $1F6D, $1F70, $1F73 (other mirrors and
-  turns), $1F88, $1F8E, $1F97, $1FA9, $1FAC, and the addresses that a few
-  games call directly (`os7::CALLED_DIRECTLY`): Omega Race calls $080B 19 times.
+- The kinds of objects that Donkey Kong does not have, $1F73 (enlarge, Montezuma's Revenge),
+  $1F88, $1F8E, $1F97, $1FA9 (Zaxxon, after its option screen), $1FAC, and the three doors
+  above that are still RETs.
