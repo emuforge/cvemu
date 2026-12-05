@@ -7,15 +7,40 @@
 ; ATTRIBUTION.md names. Coleco's ROM, and any listing or disassembly of it, is never used.
 ; docs/hw/os7.md says what each part rests on. tools/os7.sh assembles this to os7.bin.
 
-; OS7's own variables. Games set their stack just under $73B9 (SP $73B5, $73B3 and $73AF in
-; cvemu-dev os7's logs), and fewer of them write above it: that is OS7's room. Where in it each
-; variable is, is ours (guess: whether games read the real OS7's variables is not known yet).
-tables  =       0x73C3                  ; 5 words: each VDP table's address, by number
-reg0    =       0x73CD                  ; what was last written to VDP register 0
-reg1    =       0x73CE                  ; and to register 1
-seed    =       0x73CF                  ; a word: the random numbers' state
-timers  =       0x73D1                  ; a word: the game's table of timers ($1FC7)
-reloads =       0x73D3                  ; a word: the game's second table, for repeating timers
+; OS7's own variables, from $73B9 up. Games set their stack just under $73B9 (SP $73B5, $73B3 and
+; $73AF in cvemu-dev os7's logs), and some read and write OS7's variables themselves, at the
+; places the real OS7 has them (a scan of the 157 retail cartridges for their addresses): $73C4,
+; register 1 as last written (39 games); $73C5, the VDP's status (Donkey Kong stores it there in
+; its NMI, $9E60); $73C6, write objects from the queue (35; Donkey Kong sets it to 1, $8545);
+; $73C7, write sprites in the game's order (42; Donkey Kong 1, after the option screen); $73C8,
+; the random numbers (40); $73EB and $73EC, the spinners (Pitstop and Bump 'n' Jump, the two
+; that come with the steering wheel); $73F2 to $73FB, the five tables' addresses (7 to 17
+; games read them). Where these are came first from an agent's general knowledge of OS7 (the
+; owner's decision, 2026-12-05) and then from the scan; the rest are ours, at places that no
+; game uses.
+param   =       0x73BA                  ; arguments of the entries that take them after the CALL
+r_tab   =       0x73BA                  ; $1F6A's (it has none after the CALL)
+r_mode2 =       0x73BB
+r_count =       0x73BC
+reg0    =       0x73C3                  ; what was last written to VDP register 0
+reg1    =       0x73C4                  ; and to register 1
+vdpstat =       0x73C5
+defer   =       0x73C6
+mux     =       0x73C7
+seed    =       0x73C8                  ; a word: the random numbers' state
+qsize   =       0x73CA                  ; the write queue: its entries, first, end, address
+qhead   =       0x73CB
+qtail   =       0x73CC
+qbase   =       0x73CD
+tnext   =       0x73D1                  ; the next free word of the timers' second table
+timers  =       0x73D3                  ; a word: the game's table of timers ($1FC7)
+tdata   =       0x73D5                  ; a word: the game's second table, for long repeating timers
+o_w     =       0x73DE                  ; put_semi's own (it runs in the NMI too)
+o_h     =       0x73DF
+o_names =       0x73E0
+o_col   =       0x73E2
+o_row   =       0x73E3
+tables  =       0x73F2                  ; 5 words: each VDP table's address, by number
 
         .org    0x0000
 
@@ -67,6 +92,10 @@ reset:
 ; bytes at $0069 to $006D (cvemu-dev os7). Our code is therefore from $0900 to before $1105, and
 ; every byte that is not ours yet is a RET, so that a call to it returns at once (os7.rs tests
 ; that those addresses are still RETs).
+        .org    0x0260, 0xC9
+        .include "objects.s"
+        .org    0x080B, 0xC9            ; Omega Race calls $080B (an error if objects.s reaches it)
+
         .org    0x0900, 0xC9
 start:
         ; Silence: each of the four channels of the sound chip to its lowest volume (TI's SN76489
@@ -139,12 +168,11 @@ read_status:
         in      a, (0xBF)
         ret
 
-; A random number, in HL and in A (as L). What games use of it, when each value is tried in its
-; place: L in Q*bert and Frogger, H in Brain Strainers, and A in Gyruss (cvemu-dev os7 and
-; --patch: 4 to 12 different runs from 12 values). Brain Strainers and others call it in a loop
-; until they get a number that they want. The numbers are ours: a 16-bit Galois LFSR with the taps
-; $B400 (x^16 + x^14 + x^13 + x^11 + 1, a maximal-length polynomial), stepped 8 times a call so that
-; each byte is new; the real OS7's numbers are not known, and only whether a game plays matters.
+; $1FFD: a random number, in HL and in A (as L). 73 games call it (Donkey Kong at $B0B5, then
+; uses L), and 40 read or write its state at $73C8 themselves. The numbers are ours: a 16-bit
+; Galois LFSR with the taps $B400 (x^16 + x^14 + x^13 + x^11 + 1, a maximal-length polynomial),
+; stepped 8 times a call so that each byte is new; the real OS7's numbers are not known, and only
+; whether a game plays matters. (Until 2026-12-05 this was at $1F79, which is the controllers'.)
 random:
         push    bc
         ld      hl, (seed)
@@ -400,14 +428,19 @@ option_text:
 ; $1FD0 gets A, and Carnival asks it again every 35 to 40 frames after asking for $B4 frames; $1FCA
 ; gets A; and $1FD3 is called once in each NMI, with nothing. So: set up, start a timer, test it,
 ; free it, and count down. How they keep the timers is ours, in the game's tables: 3 bytes a timer
-; in the first (flags, then the frames left), the frames of a repeating timer in the second, 2
-; bytes a timer. Flags: bit 7 in use, bit 6 repeats, bit 5 done, bit 4 the last timer that was
-; ever in use (the end of the table). A timer's number is its place. (Guesses: A non-zero repeats;
-; what a test returns.)
+; in the first (flags, then the frames left), and in the second the frames of a repeating timer
+; of more than 255 frames, 2 bytes each. Donkey Kong gives the second table 4 bytes only ($709F,
+; before its write queue at $70A3) and asks for two repeating timers, of 7 and 3 frames: so a
+; repeating timer of 255 frames or fewer keeps them in its own slot (its frames left, then its
+; frames). Flags: bit 7 in use, bit 6 repeats, bit 5 done, bit 4 the last slot that was ever in
+; use (the end of the table), bit 3 a short repeating timer, bits 0 to 2 a long one's place in
+; the second table. A timer's number is its place.
 timer_init:
         ld      (timers), hl
-        ld      (reloads), de
+        ld      (tdata), de
         ld      (hl), 0x10              ; one free slot, the last
+        xor     a
+        ld      (tnext), a
         ret
 
 ; Starts a timer of HL frames, repeating when A is not 0. Its number in A.
@@ -437,29 +470,46 @@ timer_start:
 2:      ld      a, (hl)
         and     0x10                    ; keep "last"
         or      0x80
-        inc     c
-        dec     c
+        ld      (hl), a
+        ld      a, c
+        or      a
         jr      z, 4f
-        or      0x40
-4:      ld      (hl), a
+        set     6, (hl)
+        ld      a, d
+        or      a
+        jr      nz, 5f
+        set     3, (hl)                 ; short: its frames left and its frames
         inc     hl
         ld      (hl), e
         inc     hl
-        ld      (hl), d
-        ld      a, c                    ; a repeating timer's frames in the second table too
-        or      a
-        jr      z, 5f
-        ld      hl, (reloads)
-        ld      a, b
+        ld      (hl), e
+        jr      6f
+5:      push    hl                      ; long: its frames in the second table
+        ld      a, (tnext)
+        ld      c, a
+        inc     a
+        ld      (tnext), a
+        ld      a, c
+        and     0x07
+        or      (hl)
+        ld      (hl), a
+        ld      hl, (tdata)
+        ld      a, c
+        and     0x07
         add     a, a
         add     a, l
         ld      l, a
-        jr      nc, 6f
+        jr      nc, 7f
         inc     h
-6:      ld      (hl), e
+7:      ld      (hl), e
         inc     hl
         ld      (hl), d
-5:      ld      a, b
+        pop     hl
+4:      inc     hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+6:      ld      a, b
         pop     hl
         pop     de
         pop     bc
@@ -477,16 +527,23 @@ timer_slot:
         pop     de
         ret
 
-; Whether timer A is done: A = 1 and NZ when it is, A = 0 and Z when not (guess). A repeating
-; timer then counts again; a timer that does not repeat stays done until it is freed.
+; Whether timer A is done: A = 1 and NZ when it is, A = 0 and Z when not (Donkey Kong: JP Z past
+; what it does when the time is up, $8269). A repeating timer then counts again; a timer that does
+; not repeat is free again (guess: Donkey Kong asks for a new one each time it waits, $835E to
+; $8387, and frees few, so its table of 18 would fill otherwise).
 timer_test:
         push    hl
         call    timer_slot
+        bit     7, (hl)
+        jr      z, 1f
         bit     5, (hl)
         jr      z, 1f
-        bit     6, (hl)
-        jr      z, 2f
         res     5, (hl)
+        bit     6, (hl)
+        jr      nz, 2f
+        ld      a, (hl)
+        and     0x10
+        ld      (hl), a
 2:      pop     hl
         ld      a, 1
         or      a
@@ -506,7 +563,7 @@ timer_free:
         ret
 
 ; Counts down each timer in use, once a frame: one that reaches 0 is done, and one that repeats
-; starts again from its frames in the second table.
+; starts again from its frames.
 timer_tick:
         push    af
         push    bc
@@ -516,15 +573,16 @@ timer_tick:
         ld      a, h
         or      l
         jr      z, 9f                   ; no table yet
-        ld      b, 0
 1:      ld      a, (hl)
         bit     7, a
         jr      z, 8f
-        bit     6, a
-        jr      nz, 7f                  ; a repeating timer always counts
         bit     5, a
-        jr      nz, 8f                  ; done, and it does not repeat
-7:      inc     hl
+        jr      z, 7f
+        bit     6, a
+        jr      z, 8f                   ; done, and it does not repeat
+7:      bit     3, a
+        jr      nz, 5f
+        inc     hl
         ld      e, (hl)
         inc     hl
         ld      d, (hl)
@@ -539,10 +597,11 @@ timer_tick:
         set     5, (hl)
         bit     6, (hl)
         jr      z, 8f
-        push    hl                      ; a repeating timer: its frames again
-        ld      hl, (reloads)
-        ld      a, b
+        push    hl                      ; a long repeating timer: its frames again
+        ld      a, (hl)
+        and     0x07
         add     a, a
+        ld      hl, (tdata)
         add     a, l
         ld      l, a
         jr      nc, 2f
@@ -557,12 +616,23 @@ timer_tick:
         ld      (hl), d
         dec     hl
         dec     hl
+        jr      8f
+5:      inc     hl                      ; a short one
+        dec     (hl)
+        jr      nz, 6f
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        ld      (hl), a
+        dec     hl
+        set     5, (hl)
+        jr      8f
+6:      dec     hl
 8:      bit     4, (hl)
         jr      nz, 9f
         inc     hl
         inc     hl
         inc     hl
-        inc     b
         jr      1b
 9:      pop     hl
         pop     de
@@ -570,19 +640,25 @@ timer_tick:
         pop     af
         ret
 
-; Turns the VDP's frame interrupt on, keeping the rest of register 1 (guess). Donkey Kong never
-; writes register 1 with its interrupt bit, yet its game runs from its NMI handler, and it calls
-; this, with nothing of its own in the registers, right after it turns the display on
-; (cvemu-dev os7). Turning the bit on in every write to register 1 instead stops Popeye, Pitfall
-; II and four others, which turn it on themselves when they are ready.
-nmi_on:
-        push    bc
-        ld      a, (reg1)
-        or      0x20
-        ld      c, a
-        ld      b, 1
-        call    write_register
-        pop     bc
+; $1FD6: silences the sound chip's four channels (65 games call it; TI's SN76489 data sheet: a
+; latch byte %1cc1vvvv with volume $F is off).
+sound_off:
+        push    af
+        ld      a, 0x9F
+        out     (0xFF), a
+        ld      a, 0xBF
+        out     (0xFF), a
+        ld      a, 0xDF
+        out     (0xFF), a
+        ld      a, 0xFF
+        out     (0xFF), a
+        pop     af
+        ret
+
+; The songs: not written yet. Donkey Kong gives $1FEE 7 areas of 10 bytes and a table of 4-byte
+; entries (a song's data, its area); docs/hw/os7.md says what is known of the data.
+sound_init:
+play_it:
         ret
 
 ; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
@@ -693,6 +769,16 @@ set_table:
 ; the other modes (guess: each byte of the colour table then serves 8 characters, so that an item
 ; may be one of those bytes).
 put_table:
+        call    table_span
+        jp      write_vram
+
+; $1FBB: reads IY items of VDP table A, from number DE on, into HL: $1FBE the other way (19 games).
+get_vram:
+        call    table_span
+        jp      read_vram
+
+; DE = where item DE of table A is, BC = how long IY items are; HL kept.
+table_span:
         push    hl                      ; the data
         ld      b, a                    ; the table
         ld      c, 4
@@ -737,7 +823,7 @@ put_table:
         ld      c, l
         pop     de
         pop     hl
-        jp      write_vram
+        ret
 
 ; Copies BC bytes from HL to video memory at DE. Games call it with HL in the cartridge, DE at the
 ; places where the VDP's tables go ($2000, $2800, $3000) and BC a table's length ($800, $80, $30)
@@ -762,6 +848,8 @@ write_vram:
         jr      nz, 1b
         ret
 
+        .include "video.s"
+
         .org    0x1105, 0xC9                ; the end of our code's room (an error if it is past)
         .include "font.s"
 
@@ -773,15 +861,9 @@ write_vram:
         ret                     ; $1F61: not written yet
         nop
         nop
-        ret                     ; $1F64: not written yet
-        nop
-        nop
-        ret                     ; $1F67: not written yet
-        nop
-        nop
-        ret                     ; $1F6A: not written yet
-        nop
-        nop
+        jp      p_activate      ; $1F64
+        jp      p_putobj        ; $1F67
+        jp      reflect_vertical; $1F6A
         ret                     ; $1F6D: not written yet
         nop
         nop
@@ -794,7 +876,7 @@ write_vram:
         ret                     ; $1F76: not written yet
         nop
         nop
-        jp      random          ; $1F79
+        jp      decoder         ; $1F79
         jp      options         ; $1F7C
         ret                     ; $1F7F: not written yet
         nop
@@ -806,96 +888,52 @@ write_vram:
         ret                     ; $1F88: not written yet
         nop
         nop
-        ret                     ; $1F8B: not written yet
-        nop
-        nop
+        jp      p_init_table    ; $1F8B
         ret                     ; $1F8E: not written yet
         nop
         nop
-        ret                     ; $1F91: not written yet
-        nop
-        nop
-        ret                     ; $1F94: not written yet
-        nop
-        nop
+        jp      p_put_vram      ; $1F91
+        jp      p_init_spr_order; $1F94
         ret                     ; $1F97: not written yet
         nop
         nop
-        jp      nmi_on          ; $1F9A
-        ret                     ; $1F9D: not written yet
-        nop
-        nop
-        ret                     ; $1FA0: not written yet
-        nop
-        nop
-        ret                     ; $1FA3: not written yet
-        nop
-        nop
-        ret                     ; $1FA6: not written yet
-        nop
-        nop
+        jp      p_init_timer    ; $1F9A
+        jp      p_free_signal   ; $1F9D
+        jp      p_request_signal; $1FA0
+        jp      p_test_signal   ; $1FA3
+        jp      p_write_register; $1FA6
         ret                     ; $1FA9: not written yet
         nop
         nop
         ret                     ; $1FAC: not written yet
         nop
         nop
-        ret                     ; $1FAF: not written yet
-        nop
-        nop
-        ret                     ; $1FB2: not written yet
-        nop
-        nop
-        ret                     ; $1FB5: not written yet
-        nop
-        nop
+        jp      p_init_writer   ; $1FAF
+        jp      p_sound_init    ; $1FB2
+        jp      p_play_it       ; $1FB5
         jp      set_table       ; $1FB8
-        ret                     ; $1FBB: not written yet
-        nop
-        nop
+        jp      get_vram        ; $1FBB
         jp      put_table       ; $1FBE
-        ret                     ; $1FC1: not written yet
-        nop
-        nop
-        ret                     ; $1FC4: not written yet
-        nop
-        nop
+        jp      init_spr_order  ; $1FC1
+        jp      wr_spr_nm_tbl   ; $1FC4
         jp      timer_init      ; $1FC7
         jp      timer_free      ; $1FCA
         jp      timer_start     ; $1FCD
         jp      timer_test      ; $1FD0
         jp      timer_tick      ; $1FD3
-        ret                     ; $1FD6: not written yet
-        nop
-        nop
+        jp      sound_off       ; $1FD6
         jp      write_register  ; $1FD9
         jp      read_status     ; $1FDC
         jp      write_vram      ; $1FDF
-        ret                     ; $1FE2: not written yet
-        nop
-        nop
-        ret                     ; $1FE5: not written yet
-        nop
-        nop
-        ret                     ; $1FE8: not written yet
-        nop
-        nop
+        jp      read_vram       ; $1FE2
+        jp      init_writer     ; $1FE5
+        jp      writer          ; $1FE8
         jp      poll            ; $1FEB
-        ret                     ; $1FEE: not written yet
-        nop
-        nop
-        ret                     ; $1FF1: not written yet
-        nop
-        nop
+        jp      sound_init      ; $1FEE
+        jp      play_it         ; $1FF1
         ret                     ; $1FF4: not written yet
         nop
         nop
-        ret                     ; $1FF7: not written yet
-        nop
-        nop
-        ret                     ; $1FFA: not written yet
-        nop
-        nop
-        ret                     ; $1FFD: not written yet
-        nop
-        nop
+        jp      activate        ; $1FF7
+        jp      putobj          ; $1FFA
+        jp      random          ; $1FFD

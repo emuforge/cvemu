@@ -38,7 +38,7 @@ forge's tools/builds.py uses run, verify, core and reload to compare two builds.
   --plays         buttons: keypad 1 and the left fire button at first, then mostly right, with
                   both fire buttons now and then
   --hold F:NAMES  from frame F on (F-G: up to frame G), player 1 holds these, with commas: up,
-                  down, left, right, lfire, rfire, 0 to 9, star, hash
+                  down, left, right, lfire, rfire, 0 to 9, star, hash; several spans with ; between them
   --pal           the PAL machine
   --patch A=HEX   writes these bytes into a copy of our OS7 at A (hex), to try what a routine
                   has to do: 1FEB=3E01C9 makes $1FEB return A=1. Several, with commas
@@ -342,41 +342,38 @@ fn main() -> ExitCode {
         }
         console.set_os7(Box::leak(Box::new(os7)));
     }
-    let hold: Option<(usize, usize, u32)> = match value("--hold").map(|v| v.split_once(':')) {
-        None => None,
-        Some(Some((from, names))) => {
-            let bit = |name: &str| match name {
-                "up" => Some(button::UP),
-                "down" => Some(button::DOWN),
-                "left" => Some(button::LEFT),
-                "right" => Some(button::RIGHT),
-                "lfire" => Some(button::LEFT_FIRE),
-                "rfire" => Some(button::RIGHT_FIRE),
-                "star" => Some(button::STAR),
-                "hash" => Some(button::HASH),
-                _ => name.parse::<u32>().ok().filter(|&n| n < 10).map(button::key),
-            };
-            let held = names.split(',').map(bit).try_fold(0, |all, b| b.map(|b| all | b));
+    let bit = |name: &str| match name {
+        "up" => Some(button::UP),
+        "down" => Some(button::DOWN),
+        "left" => Some(button::LEFT),
+        "right" => Some(button::RIGHT),
+        "lfire" => Some(button::LEFT_FIRE),
+        "rfire" => Some(button::RIGHT_FIRE),
+        "star" => Some(button::STAR),
+        "hash" => Some(button::HASH),
+        _ => name.parse::<u32>().ok().filter(|&n| n < 10).map(button::key),
+    };
+    let mut holds: Vec<(usize, usize, u32)> = Vec::new();
+    for span in value("--hold").map(|v| v.split(';').collect()).unwrap_or_else(Vec::new) {
+        let parsed = span.split_once(':').and_then(|(from, names)| {
+            let held = names.split(',').map(bit).try_fold(0, |all, b| b.map(|b| all | b))?;
             let (from, to) = from.split_once('-').unwrap_or((from, "18446744073709551615"));
-            match (from.parse::<usize>(), to.parse::<usize>(), held) {
-                (Ok(from), Ok(to), Some(held)) => Some((from, to, held)),
-                _ => {
-                    eprintln!("--hold takes FRAME:NAMES");
-                    return ExitCode::from(2);
-                }
+            Some((from.parse::<usize>().ok()?, to.parse::<usize>().ok()?, held))
+        });
+        match parsed {
+            Some(span) => holds.push(span),
+            None => {
+                eprintln!("--hold takes FRAME:NAMES, several with ;");
+                return ExitCode::from(2);
             }
         }
-        Some(None) => {
-            eprintln!("--hold takes FRAME:NAMES");
-            return ExitCode::from(2);
-        }
-    };
+    }
     let input = |frame: usize| {
         let mut held = if has("--plays") { plays(frame) } else { 0 };
-        if let Some((from, to, bits)) = hold
-            && (from..=to).contains(&frame)
-        {
-            held |= bits;
+        for &(from, to, bits) in &holds {
+            if (from..=to).contains(&frame) {
+                held |= bits;
+            }
         }
         held
     };

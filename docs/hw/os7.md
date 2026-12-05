@@ -2,14 +2,18 @@
 
 The ColecoVision runs an 8 KB program at $0000 to $1FFF, which Coleco called OS7. It starts the
 cartridge, and games call it for video, controllers, timers, sound and the movement of objects.
-Coleco's program is never used, read or listed here. **Ours is written only from what games do**
-(the owner's decision, 2026-12-05): the calls that they make and the registers and memory that they
-pass, what they read of it as data, what they do next, and pictures and a video of games on a
-ColecoVision. No document of OS7's calls is used: every one that was found rests on Coleco's own
-listing or programmer's guide.
+Coleco's program is never used, read or listed here, and no document that rests on Coleco's own
+listing or programmer's guide is used (every document of OS7's calls that was found does).
 
-It is Z80 assembly in `crates/cvemu-core/src/os7/os7.s`, assembled by `tools/os7.sh` (binutils
-for the Z80) to `os7.bin`, which is committed. `tools/font.py` makes its font.
+Ours rests on what games do: the calls that they make and the registers and memory that they
+pass, the tables that they hand it, what they read of it as data, what they do next, and pictures
+and a video of games on a ColecoVision. **An agent's general knowledge of OS7 may give the first
+guess** (the owner's decision, 2026-12-05): what a routine is for, or where a variable is. A guess
+is kept only when a game bears it out in our tools, and the comment says what the game shows.
+
+It is Z80 assembly in `crates/cvemu-core/src/os7/`: `os7.s`, with `objects.s` (from $0260) and
+`video.s` included, assembled by `tools/os7.sh` (binutils for the Z80) to `os7.bin`, which is
+committed. `tools/font.py` makes its font.
 
 ## How it is found
 
@@ -17,8 +21,30 @@ for the Z80) to `os7.bin`, which is committed. `tools/font.py` makes its font.
 the cartridge, with its caller, registers and the memory at HL, DE and IX at that moment; what the
 cartridge reads of OS7 as data; the NMIs; who reads the controller ports; and which RAM is read
 before it is written. `--calls N` prints them in order, `--patch ADDR=BYTES` tries other bytes in
-OS7 (to try what a routine has to return), `--hold F-G:KEYS` presses buttons, and `cvemu-dev regs`
-shows the VDP's registers as they change.
+OS7 (to try what a routine has to return), `--hold F-G:KEYS;H-I:KEYS` presses buttons, and
+`cvemu-dev regs` shows the VDP's registers as they change. The cartridge's own code, disassembled
+(`z80-unknown-coff-objdump -D -b binary -m z80 --adjust-vma=0x8000`), shows what it passes and
+what it does with what comes back.
+
+## OS7's variables
+
+Games read and write some of OS7's variables themselves, at fixed places (a scan of the 157
+retail cartridges for the addresses): $73C3 and $73C4, VDP registers 0 and 1 as last written
+($73C4 in 39 games); $73C5, the VDP's status; $73C6, draw objects from the write queue; $73C7,
+write sprites in the game's order; $73C8, the random numbers' state (40 games); $73EB and
+$73EC, the spinners (only Pitstop and Bump 'n' Jump, which come with the steering wheel);
+$73F2 to $73FB, the five tables' addresses. Ours has them there. The rest of $73B9 to $73FF is
+ours, at places no game uses.
+
+## Arguments after the CALL
+
+The entries from $1F64 to $1FB5 take their arguments after the CALL: one word for each, the
+address of its value, and the game goes on after the last word. A word $0000 stands before an
+argument whose address is itself in memory, at the word after it. Only Donkey Kong and Smurf -
+Rescue in Gargamel's Castle call them, and before these were written, a RET ran the words as
+code (Donkey Kong's stack climbed 2 bytes at each $1FA3, whose word $70C1 is `POP BC`). Each
+passes its arguments to the entry that takes the same in registers ($1F8B to $1FB8, $1FA6 to
+$1FD9 ...).
 
 ## What games show, and what ours does
 
@@ -31,28 +57,47 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $006A, $006C | words pointing at the font's "A" and "0" | about 30 games read them and copy 26 or 10 characters from there |
 | $15A3-$18A2 | our font, ASCII $20-$7F, 8 bytes each | games copy digits from $1623, "A" from $16AB, space from $15A3 |
 | $1FD9 | write C to VDP register B | values that fit each register |
-| $1FDF | copy BC bytes from HL to VRAM at DE | table addresses and lengths |
-| $1F82 | fill DE bytes of VRAM from HL with A | HL=0, DE=$4000, A=0 first in 111 games |
-| $1FB8 | set where VDP table A is (0 sprite attributes, 1 sprite patterns, 2 names, 3 patterns, 4 colours) to HL | each number's addresses step as that table's do |
-| $1FBE | copy IY items of table A from number DE on, from HL | Antarctic Adventure, Donkey Kong; items 4, 8, 1, 8 bytes, colours 8 in mode II |
+| $1FDF, $1FE2 | copy BC bytes from HL to video memory at DE, and back | table addresses and lengths |
+| $1F82 | fill DE bytes of video memory from HL with A | HL=0, DE=$4000, A=0 first in 111 games |
+| $1FB8 | set where VDP table A is (0 sprite attributes, 1 sprite patterns, 2 names, 3 patterns, 4 colours) to HL | each number's addresses step as that table's do; Donkey Kong's $1F8B gives 0 to 4 with $1C00, $3800, $1800 ... |
+| $1FBE, $1FBB | copy IY items of table A from number DE on, from HL, and back | Antarctic Adventure, Donkey Kong; items 4, 8, 1, 8 bytes, colours 8 in mode II |
 | $1FDC | read the VDP status into A | Frogger, Decathlon, Gyruss take one NMI only without it |
-| $1F79 | a random number in HL and A (our own LFSR) | different games use L, H or A, and loop until they get one they want |
+| $1FFD | a random number in HL and A (our own LFSR), its state at $73C8 | Donkey Kong uses L; 40 games touch $73C8 |
+| $1F79 | read controller H's half L: 0 the stick (H fire, L directions, E spinner), 1 the keypad (H the other button, L the key) | most callers pass HL=1 and compare L with $0F, "no key"; others HL=0 and test bit 6 of H; Destructor reads E |
 | $1FEB | read both controllers into the map at the header's $8008 | games set $90/$9B/$9F for each controller and $0F in fields 6 and 11; 56 games answer the controller with it |
 | $1F7C | the game option screen, in graphics mode II, patterns at $2000 and colours at $0000, display on, no frame interrupt | its text is in no cartridge; a video of Donkey Kong on a ColecoVision shows it; Donkey Kong keeps that mode and those tables |
-| $1F9A | turn the frame interrupt on (guess) | Donkey Kong calls it, with nothing of its own, right after turning the display on |
-| $1FC7, $1FCD, $1FD0, $1FCA, $1FD3 | timers: set up in the game's tables, start (HL frames, A repeats), test, free, count down once a frame | what 20 games pass; Carnival asks again every 35 to 40 frames |
+| $1FC7, $1FCD, $1FD0, $1FCA, $1FD3 | timers: set up in the game's tables, start (HL frames, A repeats), test (a one-shot that is done is freed), free, count down once a frame | what 20 games pass; Carnival asks again every 35 to 40 frames; Donkey Kong's second table has room for 2 words, for its two repeating timers of 7 and 3 frames |
+| $1FC1, $1FC4 | the sprite order 0 to A-1 at the header's $8004; write A sprites from the game's table at $8002 to video memory, in that order when $73C7 is set | headers: $8004 minus $8002 is 4 bytes a sprite (Beamrider 16, Pitstop 32); Donkey Kong 16 at $70D4 and its order of 16 at $70C4, A=$10 in its NMI |
+| $1FE5, $1FE8 | the write queue (A entries at HL); draw what is in it | Donkey Kong: 10 entries at $70A3, 30 bytes before its next variable, $1FE8 once in each NMI, $73C6 set |
+| $1FF7, $1FFA | load an object's graphics (with carry); draw it at its status' frame, x and y | Donkey Kong's objects, below |
+| $1F6A | mirror A's patterns DE on, BC of them, to HL on | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way |
+| $1FD6 | silence the sound chip | 65 games |
+| $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
+
+## Objects
+
+An object in the cartridge is its graphics' address, then its status' address in RAM, then more
+for some kinds. The graphics start with a byte whose low 4 bits are the kind; the status is the
+frame (a byte), then x and y (words, y down from the top: Donkey Kong puts itself at y = $10, two
+rows down, as the video has it). Donkey Kong has three kinds:
+
+- **0, characters:** the first character, how many, their patterns' address, then the frames'
+  addresses: width and height in characters, then the names row by row. Ours loads the patterns
+  in each third of the screen in mode II, and draws the names at x / 8, y / 8, the part that is
+  on the screen. The high 4 bits ($F0 in all of Donkey Kong's) are not known yet.
+- **3, a sprite:** its first pattern, the patterns' address, how many, and the frames' address,
+  two bytes a frame (the colour, and the pattern from the first). The object has a fifth byte:
+  which sprite it is. Ours writes y - 1, x, the pattern and the colour into the game's table.
+- **4, a group:** the high 4 bits are how many parts, which the object lists after its status.
+  For each frame two addresses: the parts' frames, and their places from the group's (x and y).
+  Donkey Kong himself is one, 6 x 4 characters and a sprite.
 
 ## Not written yet
 
-- **Sound:** $1FEE (HL a table of 4-byte entries: song data and its RAM), $1FF1 (start a song),
-  $1F61 and $1FF4 (once a frame, nothing passed); Donkey Kong's $1FB2 looks like $1FEE.
-- **Sprites:** $1FC4 and $1FE8, once a frame in Donkey Kong's NMI with HL an order list that
-  changes each frame (the header's $8004 pointer), DE its sprite table in RAM and A=$10.
-- **Objects:** $1FF7 and $1FFA in pairs over 6-byte definitions in the cartridge (a pointer to
-  graphics, a pointer to RAM, $FF $BF); $1FA3, called in a loop with DE a table of the game's own
-  handlers (Donkey Kong's stack climbs 2 bytes each time it calls it, so it takes or leaves a word
-  on the stack); $1F64, $1F67, $1F8B, $1F91, $1F94, $1FA0, $1FA6, $1FAF, $1FB5 (Donkey Kong passes
-  HL=$73C6, inside OS7's own RAM, so the real OS7's variables have places that games know).
-- $1F85, $1F7F (called before games load mode II graphics without writing register 0), $1FD6,
-  $1FE2, $1FFD, $1F76, and the addresses that a few games call directly (`os7::CALLED_DIRECTLY`):
-  Omega Race calls $080B 19 times.
+- **Sound:** $1FEE (B areas, HL a table of 4-byte entries: song data and its area of 10 bytes),
+  $1FF1 (start song B), $1F61 and $1FF4 (once a frame, nothing passed). Donkey Kong's song data:
+  a byte with the channel in bits 6-7, then notes; $20 set is a rest of the low 5 bits' frames,
+  $10 the end, $18 the end and play again.
+- The kinds of objects that Donkey Kong does not have, $1F6D, $1F70, $1F73 (other mirrors and
+  turns), $1F76, $1F7F, $1F85, $1F88, $1F8E, $1F97, $1FA9, $1FAC, and the addresses that a few
+  games call directly (`os7::CALLED_DIRECTLY`): Omega Race calls $080B 19 times.
