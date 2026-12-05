@@ -71,7 +71,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1FE5, $1FE8 | the write queue (A entries at HL); draw what is in it | Donkey Kong: 10 entries at $70A3, 30 bytes before its next variable, $1FE8 once in each NMI, $73C6 set |
 | $1FF7, $1FFA | load an object's graphics (with carry); draw it at its status' frame, x and y | Donkey Kong's objects, below |
 | $1F6A | mirror A's patterns DE on, BC of them, to HL on | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way |
-| $1FD6 | silence the sound chip | 65 games |
+| $1F61, $1FD6, $1FEE, $1FF1, $1FF4 | songs, below | Donkey Kong's 13 songs; 85 to 128 games call these |
 | $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
 
 ## Objects
@@ -92,12 +92,31 @@ rows down, as the video has it). Donkey Kong has three kinds:
   For each frame two addresses: the parts' frames, and their places from the group's (x and y).
   Donkey Kong himself is one, 6 x 4 characters and a sprite.
 
+## Songs
+
+$1FEE gets B areas and HL, a table of 4-byte entries: a song's data and its area of 10 bytes in
+RAM (Donkey Kong: 13 songs at $B6FF, 7 areas from $7235). $1FF1 starts song B, $1FF4 moves each
+song on once a frame, and $1F61 sends each channel's sound to the chip; $1FD6 stops them all.
+Each of Donkey Kong's 13 songs reads to its end with these rules, which an agent's general
+knowledge first gave:
+
+- A note's first byte has the channel in bits 6-7 (0 noise, 1 to 3 the tones). Bit 5 set: a
+  rest of the low 5 bits' frames. Bit 4: the end, and with bit 3 too, the song starts again.
+- Otherwise the frequency (10 bits, low 8 first; the attenuation in the high 4 bits of the next
+  byte), the length in frames, then with bit 0 a sweep of the frequency (frames a step, the
+  step) and with bit 1 a sweep of the attenuation (step and count, frames a step): 4, 6, 6 or 8
+  bytes. With a sweep of the frequency the length counts steps.
+- Noise: the attenuation and the noise's kind in one byte, then the length (Donkey Kong has
+  none: a guess).
+
+Global state is at $7020-$702A: the games that play songs keep that free (Donkey Kong's work
+buffer ends at $701F and its controller map starts at $702B, as do five others'). Which of two
+areas on one channel sounds is a guess (the first in the table). Donkey Kong plays its intro
+(songs 5 and 6), its tune under the game (1), steps (4 and 8 in turn), jumps (11) and its
+death (12, 13) so; how it sounds against the video is still to be heard.
+
 ## Not written yet
 
-- **Sound:** $1FEE (B areas, HL a table of 4-byte entries: song data and its area of 10 bytes),
-  $1FF1 (start song B), $1F61 and $1FF4 (once a frame, nothing passed). Donkey Kong's song data:
-  a byte with the channel in bits 6-7, then notes; $20 set is a rest of the low 5 bits' frames,
-  $10 the end, $18 the end and play again.
 - The kinds of objects that Donkey Kong does not have, $1F6D, $1F70, $1F73 (other mirrors and
   turns), $1F76, $1F7F, $1F85, $1F88, $1F8E, $1F97, $1FA9, $1FAC, and the addresses that a few
   games call directly (`os7::CALLED_DIRECTLY`): Omega Race calls $080B 19 times.

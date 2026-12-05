@@ -640,8 +640,8 @@ timer_tick:
         pop     af
         ret
 
-; $1FD6: silences the sound chip's four channels (65 games call it; TI's SN76489 data sheet: a
-; latch byte %1cc1vvvv with volume $F is off).
+; Silences the sound chip's four channels (TI's SN76489 data sheet: a latch byte %1cc1vvvv with
+; volume $F is off).
 sound_off:
         push    af
         ld      a, 0x9F
@@ -653,12 +653,6 @@ sound_off:
         ld      a, 0xFF
         out     (0xFF), a
         pop     af
-        ret
-
-; The songs: not written yet. Donkey Kong gives $1FEE 7 areas of 10 bytes and a table of 4-byte
-; entries (a song's data, its area); docs/hw/os7.md says what is known of the data.
-sound_init:
-play_it:
         ret
 
 ; Fills DE bytes of video memory from HL with A. Games call it first with HL=$0000, DE=$4000
@@ -851,6 +845,8 @@ write_vram:
         .include "video.s"
 
         .org    0x1105, 0xC9                ; the end of our code's room (an error if it is past)
+        .org    0x11AB, 0xC9                ; games call $1105, $114A, $119D and $11AA
+        .include "sound.s"
         .include "font.s"
 
 ; ---------------------------------------------------------------------------------------------
@@ -858,9 +854,7 @@ write_vram:
 ; each called by cartridges in steps of 3). An entry that is not written yet returns at once.
 ; ---------------------------------------------------------------------------------------------
         .org    0x1F61, 0xC9
-        ret                     ; $1F61: not written yet
-        nop
-        nop
+        jp      play_songs      ; $1F61
         jp      p_activate      ; $1F64
         jp      p_putobj        ; $1F67
         jp      reflect_vertical; $1F6A
@@ -921,7 +915,7 @@ write_vram:
         jp      timer_start     ; $1FCD
         jp      timer_test      ; $1FD0
         jp      timer_tick      ; $1FD3
-        jp      sound_off       ; $1FD6
+        jp      turn_off_sound  ; $1FD6
         jp      write_register  ; $1FD9
         jp      read_status     ; $1FDC
         jp      write_vram      ; $1FDF
@@ -931,9 +925,7 @@ write_vram:
         jp      poll            ; $1FEB
         jp      sound_init      ; $1FEE
         jp      play_it         ; $1FF1
-        ret                     ; $1FF4: not written yet
-        nop
-        nop
+        jp      sound_man       ; $1FF4
         jp      activate        ; $1FF7
         jp      putobj          ; $1FFA
         jp      random          ; $1FFD

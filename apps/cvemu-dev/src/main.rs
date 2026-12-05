@@ -18,6 +18,7 @@ usage: cvemu-dev COMMAND GAME [options]
   run      runs the frames, and says how long they took and what the last picture's hash is,
            with us, the CPU time of a frame in microseconds, and ram, a hash of the RAM
   shot     pictures after the frames --at (with commas), to --out-N.ppm
+  wav      the sound of the frames, to the WAV file --out
   regs     the VDP's registers after each frame that they changed in
   verify   hashes of each frame's memory, picture, sound and state, 8 bytes each, to --out
   core     a hash of each frame's memory and state, 8 bytes, to --out
@@ -92,6 +93,26 @@ fn cpu(start: Instant) -> f64 {
 }
 
 /// The four hashes of a frame that `verify` writes: memory, picture, sound and state.
+/// Writes stereo 16-bit samples as a WAV file.
+fn write_wav(samples: &[i16], rate: u32, path: &Path) -> Result<(), String> {
+    let data = u32::try_from(samples.len() * 2).map_err(|_| "too long".to_string())?;
+    let mut bytes = Vec::with_capacity(44 + samples.len() * 2);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&(rate * 4).to_le_bytes());
+    bytes.extend_from_slice(&4u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    samples.iter().for_each(|s| bytes.extend_from_slice(&s.to_le_bytes()));
+    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn frame_hashes(console: &mut Console) -> [u64; 4] {
     let sound: Vec<u8> = console.sound().iter().flat_map(|s| s.to_le_bytes()).collect();
     let state = console.save_state();
@@ -433,6 +454,27 @@ fn main() -> ExitCode {
                     last = regs;
                 }
             }
+            return ExitCode::SUCCESS;
+        }
+        "wav" => {
+            let Some(out) = value("--out") else {
+                eprintln!("--out is needed");
+                return ExitCode::from(2);
+            };
+            let mut sound: Vec<i16> = Vec::new();
+            for frame in 1..=frames {
+                step(&mut console, frame);
+                sound.extend_from_slice(console.sound());
+            }
+            let rate = (sound.len() as f64 / 2.0 * console.frame_rate() / frames as f64).round();
+            if let Err(why) = write_wav(&sound, rate as u32, Path::new(&out)) {
+                eprintln!("{why}");
+                return ExitCode::from(1);
+            }
+            println!(
+                "{{\"frames\": {frames}, \"rate\": {rate}, \"samples\": {}}}",
+                sound.len() / 2
+            );
             return ExitCode::SUCCESS;
         }
         "run" | "shot" => {}
