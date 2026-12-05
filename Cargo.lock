@@ -470,6 +470,7 @@ version = "0.1.0"
 dependencies = [
  "cvemu-core",
  "forge-app",
+ "forge-state",
 ]
 
 [[package]]
