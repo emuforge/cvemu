@@ -87,6 +87,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1FF7, $1FFA | load an object's graphics (with carry); draw it at its status' frame, x and y | Donkey Kong's objects, below |
 | $1F6A | mirror A's items DE on, BC of them, to HL on, each 8 x 8 item as it is | Donkey Kong, $27 characters from $1F to $7B, its characters facing the other way; Pitfall! mirrors its 16 x 16 sprites two items at a time and swaps their halves itself |
 | $1F6D, $1F70 | as $1F6A, each item upside down (in mode II its colours too), or turned a quarter clockwise | what they are came first from an agent's general knowledge of OS7; Chuck Norris - Superkicks draws its tree's trunk whole and even with them, and jagged without; which way the turn goes is a guess |
+| $1F73 | each of BC items of table A from DE on, twice as wide and high, as four items from HL on: top left, bottom left, top right, bottom right | what it does came first from an agent's general knowledge of OS7; Montezuma's Revenge makes its letters A to Z large from $80 on, and its title is rows of those names in that order ("MONTEZUMA" is $B0 $B2 $B8 $BA ... over $B1 $B3 $B9 $BB ...) |
 | $1F85 | graphics mode I, names $1800, patterns $0000, colours $2000, sprite attributes $1B00, sprite patterns $3800, display off | 72 games; after it James Bond 007 fills $10 bytes of colours at $2000 (mode I's table is 32), Evolution ends its sprites at $1B00, Pitfall! loads sprites and names through $1FBE |
 | $1F7F | our font as characters $20-$7F of the pattern table, at their ASCII codes | 66 games; Pitfall II, in mode II, then reads its digits back from $0180 ($30 x 8), and draws its title in it |
 | $1F76 | both controllers into $73EE-$73F1: the sticks, then the keypads, as $1F79 gives them | 37 games; Pitfall! tests $73EE AND $0F, others $73EE/$73EF AND $40 and the keypads' low 4 bits against $0F |
@@ -207,6 +208,5 @@ death (12, 13) so; how it sounds against the video is still to be heard.
 
 ## Not written yet
 
-- The kinds of objects that Donkey Kong does not have, $1F73 (enlarge, Montezuma's Revenge),
-  $1F88, $1F8E, $1F97, and the three doors
+- The kinds of objects that Donkey Kong does not have, $1F88, $1F8E, $1F97, and the three doors
   above that are still RETs.

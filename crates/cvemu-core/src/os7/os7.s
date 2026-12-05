@@ -102,6 +102,9 @@ reset:
 ; Our code is between the doors. Every byte that is neither is a RET, so that a call to an address
 ; that no door is at yet returns at once.
 
+        .org    0x0070, 0xC9
+        .include "enlarge.s"
+
 ; $01B1: add A to the word at HL (helpers.s).
         .org    0x01B1, 0xC9
         jp      add_a_to_word
@@ -1025,9 +1028,7 @@ write_vram:
         jp      reflect_vertical; $1F6A
         jp      reflect_horizontal; $1F6D
         jp      rotate_90       ; $1F70
-        ret                     ; $1F73: not written yet
-        nop
-        nop
+        jp      enlarge         ; $1F73
         jp      controller_scan ; $1F76
         jp      decoder         ; $1F79
         jp      options         ; $1F7C
