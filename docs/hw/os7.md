@@ -107,7 +107,7 @@ mostly a routine that other games reach through the table. `os7::DOORS` lists th
 | $0213, $025E | $1FEE and $1FF1, songs | Aquattack: B = $0A, HL its song table; then B = a song, at its RST $20 |
 | $023B | the sound off | five games call it first of all; a guess that harms none |
 | $027F, $0300 | $1F61 and $1FF4, the songs once a frame | Aquattack takes no NMI and calls them in a loop until its song's area holds $FF, song over |
-| $080B | B rows of C names from HL, at row D and column E | Omega Race's option text, each line with its length and place before it; Destructor's 12 rows of 21 |
+| $080B | B rows of C names from HL, at row D and column E (signed), only what is on the screen | Omega Race's option text, each line with its length and place before it; Destructor's 12 rows of 21; Aquattack's objects, 6 names wide, come in from the left with E = $F9 and were drawn a row lower on the right while ours wrapped (a longplay of it on a ColecoVision shows them so) |
 | $114A | $1F76, both controllers into $73EE-$73F1 | Castelo reads (HL) = $73EE after it |
 | $118B, $119D, $11AA | $1F79, the decoder; for controller H, the stick's half and the keypad's, A = the button | Strike It! takes L as the key; Castelo compares A with $40 |
 | $18D4 | $1F82, fill video memory | HL = 0, DE = $4000, A = 0 first, in seven games |

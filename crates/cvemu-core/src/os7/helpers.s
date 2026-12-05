@@ -5,7 +5,9 @@
 ; the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 ; $080B: B rows of C names from HL, at row D and column E of the name table (os7.s says what
-; shows it), the rows one after the other in HL.
+; shows it), the rows one after the other in HL. Row and column are signed, and only what is on
+; the screen (32 x 24) is written: Aquattack draws its 6-name objects with E = $F9, 7 columns off
+; the left edge, as they come in, and they appeared a row lower on the right while this wrapped.
 put_block:
         push    af
         push    bc
@@ -14,7 +16,36 @@ put_block:
         ld      a, b
         or      a
         jr      z, 9f
+1:      push    bc
+        push    de
         push    hl
+        ld      a, d
+        cp      24                      ; above the screen ($80 to $FF) or below it
+        jr      nc, 8f
+        ld      a, e
+        bit     7, a
+        jr      z, 2f
+        neg                             ; A = how many are off the left edge
+        cp      c
+        jr      nc, 8f
+        ld      b, a
+        add     a, l                    ; the first that is on the screen
+        ld      l, a
+        jr      nc, 11f
+        inc     h
+11:     ld      a, c
+        sub     b
+        ld      c, a
+        ld      e, 0
+2:      ld      a, e
+        cp      32
+        jr      nc, 8f                  ; off the right edge
+        ld      a, 32
+        sub     e
+        cp      c
+        jr      nc, 3f
+        ld      c, a                    ; only those left of the right edge
+3:      push    hl
         ld      l, d                    ; HL = D x 32 + E
         ld      h, 0
         add     hl, hl
@@ -28,16 +59,17 @@ put_block:
         add     hl, de
         ex      de, hl                  ; DE = where in video memory
         pop     hl
-1:      push    bc
-        push    de
-        ld      b, 0                    ; C names, and HL goes on past them
+        ld      b, 0
         call    write_vram
+8:      pop     hl
         pop     de
-        ex      de, hl
-        ld      bc, 32
-        add     hl, bc
-        ex      de, hl
         pop     bc
+        ld      a, c                    ; the next row's names
+        add     a, l
+        ld      l, a
+        jr      nc, 81f
+        inc     h
+81:     inc     d
         djnz    1b
 9:      pop     hl
         pop     de
