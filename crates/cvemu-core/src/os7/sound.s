@@ -29,24 +29,25 @@
 ;   frequency's top bits (Pitfall!'s song 2: $03, $00, $66, 4, ... and $10: kind 6, attenuation 6,
 ;   8 bytes as a tone's with both sweeps).
 ;
-; Which area sounds when two have the same channel: the first in the table (guess, to be heard
-; against the video of Donkey Kong). The sound chip is TI's SN76489: a latch byte %1ccvdddd
+; What each routine leaves in RAM is what Coleco's OS7 leaves, watched at its boundary with
+; `cvemu-dev compare` (docs/hw/os7.md, "What Coleco's OS7 is seen to leave"): the state at $7020 to
+; $702A, the areas, which area each channel sounds, sweeps, rests and the ends of notes and songs,
+; and effects (sound-out.s). The sound chip is TI's SN76489: a latch byte %1ccvdddd
 ; and a data byte for a tone's top 6 bits (TI's data sheet).
 
 snd_table =     0x7020                  ; the song table (no game that plays songs uses $7020-$702A)
 snd_on  =       0x7022                  ; 4 words: the area that has the noise, tone 1, 2 and 3
 snd_ctrl =      0x702A                  ; the noise's kind as last written
-snd_count =     0x73FC                  ; how many areas
+snd_idle =      0x024C                  ; a channel that no area has (as Coleco's leaves it)
 
-; $1FEE: B areas, HL the song table. The areas follow each other, 10 bytes each, from song 1's.
+; $1FEE: B areas, HL the song table. The areas follow each other, 10 bytes each, from song 1's,
+; and a 0 after the last ends them (guess: Coleco's keeps no count of them where it can be seen).
 sound_init:
         push    af
         push    bc
         push    de
         push    hl
         ld      (snd_table), hl
-        ld      a, b
-        ld      (snd_count), a
         inc     hl
         inc     hl
         ld      a, (hl)
@@ -60,7 +61,8 @@ sound_init:
 1:      ld      (hl), 0xFF              ; not playing
         add     hl, de
         djnz    1b
-2:      call    snd_none
+2:      ld      (hl), 0                 ; the end
+        call    snd_none
         ld      a, 0xFF
         ld      (snd_ctrl), a
         call    sound_off
@@ -70,13 +72,24 @@ sound_init:
         pop     af
         ret
 
-; No area has any channel.
+; No area has any channel: each channel's word is snd_idle.
 snd_none:
         ld      hl, snd_on
-        ld      b, 8
-1:      ld      (hl), 0
+        ld      b, 4
+1:      ld      (hl), snd_idle & 0xFF
+        inc     hl
+        ld      (hl), snd_idle >> 8
         inc     hl
         djnz    1b
+        ret
+
+; Z when no song table was given.
+no_table:
+        push    hl
+        ld      hl, (snd_table)
+        ld      a, h
+        or      l
+        pop     hl
         ret
 
 ; $1FD6: silences the chip and stops every song.
@@ -85,16 +98,17 @@ turn_off_sound:
         push    bc
         push    de
         push    ix
-        ld      a, (snd_count)
-        or      a
+        call    no_table
         jr      z, 2f
-        ld      b, a
         call    first_area
         ld      de, 10
-1:      ld      (ix+0), 0xFF
+1:      ld      a, (ix+0)
+        or      a
+        jr      z, 3f
+        ld      (ix+0), 0xFF
         add     ix, de
-        djnz    1b
-        push    hl
+        jr      1b
+3:      push    hl
         call    snd_none
         pop     hl
 2:      call    sound_off
@@ -140,8 +154,7 @@ play_it:
         push    de
         push    hl
         push    ix
-        ld      a, (snd_count)
-        or      a
+        call    no_table
         jr      z, 9f
         ld      a, b
         and     0x3F
@@ -169,11 +182,35 @@ play_it:
         ld      (ix+1), e
         ld      (ix+2), d
         call    next_note
+        call    claim
+        call    channels
 9:      pop     ix
         pop     hl
         pop     de
         pop     bc
         pop     af
+        ret
+
+; Area IX takes its channel from whichever area had it: the song started last is heard (BurgerTime
+; starts song 16 on the noise while song 15 has it, $7022 goes to song 16's area, and back to song
+; 15's when 16 ends).
+claim:
+        ld      a, (ix+0)
+        cp      0xFF
+        ret     z
+        rlca
+        rlca
+        and     0x03
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, snd_on
+        add     hl, de
+        push    ix
+        pop     de
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
         ret
 
 ; Area IX takes its next note. Area: 0 the song (low 6 bits) and channel (high 2), $FF none;
@@ -190,6 +227,8 @@ next_note:
         jr      nz, 6f
         bit     4, a
         jr      nz, 7f
+        bit     2, a
+        jp      nz, effect
         ld      b, a                    ; the note's first byte
         and     0xC0
         ld      c, a
@@ -198,12 +237,19 @@ next_note:
         or      c
         ld      (ix+0), a
         inc     hl
-        xor     a
-        ld      (ix+6), a
-        ld      (ix+8), a
-        ld      a, (hl)                 ; noise is as a tone, with its kind for the top bits
+        xor     a                       ; no sweeps: a step of 0 and a count of 0, and the
+        ld      (ix+7), a               ; sweep's frames as they were (Zaxxon's song 15 keeps
+        ld      (ix+8), a               ; $11 at byte 6 from song 14's)
+        ld      a, b                    ; noise with a sweep of the attenuation only: no byte
+        and     0xC3                    ; where a tone has its frequency, and the first byte
+        cp      0x02                    ; stays at byte 3
+        jr      nz, 12f
+        ld      (ix+3), b
+        jr      11f
+12:     ld      a, (hl)                 ; noise is as a tone, with its kind for the top bits
         ld      (ix+3), a
         inc     hl
+11:
         ld      a, (hl)
         ld      (ix+4), a
         inc     hl
@@ -231,11 +277,9 @@ next_note:
         ret
 6:      and     0x1F                    ; a rest
         ld      (ix+5), a
-        ld      a, (ix+4)
-        or      0xF0
-        ld      (ix+4), a
+        ld      (ix+4), 0xF0
         xor     a
-        ld      (ix+6), a
+        ld      (ix+7), a
         ld      (ix+8), a
         inc     hl
         jr      3b
@@ -265,47 +309,26 @@ sound_man:
         push    de
         push    hl
         push    ix
-        ld      a, (snd_count)
-        or      a
+        call    no_table
         jr      z, 9f
-        ld      b, a
         call    first_area
 1:      ld      a, (ix+0)
-        inc     a
+        or      a
+        jr      z, 3f
+        cp      0xFF
         jr      z, 2f
-        push    bc
-        call    area_frame
-        pop     bc
+        and     0x3F
+        cp      0x3E
+        jr      nz, 11f
+        push    ix                      ; an effect: the game's routine does its frame
+        call    effect_frame
+        pop     ix
+        jr      2f
+11:     call    area_frame
 2:      ld      de, 10
         add     ix, de
-        djnz    1b
-        call    snd_none
-        ld      a, (snd_count)
-        ld      b, a
-        call    first_area
-3:      ld      a, (ix+0)
-        cp      0xFF
-        jr      z, 4f
-        rlca
-        rlca
-        and     0x03
-        add     a, a
-        ld      e, a
-        ld      d, 0
-        ld      hl, snd_on
-        add     hl, de
-        ld      a, (hl)
-        inc     hl
-        or      (hl)
-        jr      nz, 4f                  ; an earlier area has it
-        push    ix
-        pop     de
-        ld      (hl), d
-        dec     hl
-        ld      (hl), e
-4:      ld      de, 10
-        add     ix, de
-        djnz    3b
+        jr      1b
+3:      call    channels
 9:      pop     ix
         pop     hl
         pop     de
@@ -313,70 +336,78 @@ sound_man:
         pop     af
         ret
 
-; One frame of area IX.
-area_frame:
-        ld      a, (ix+8)               ; a sweep of the attenuation
-        and     0x0F
-        jr      z, 3f
-        ld      a, (ix+9)
-        ld      c, a
-        and     0xF0
-        cp      0x20
-        jr      c, 1f
-        ld      a, c                    ; not yet
-        sub     0x10
-        ld      (ix+9), a
-        jr      3f
-1:      ld      a, c                    ; a step, and again after its frames
-        and     0x0F
-        ld      e, a
-        rlca
-        rlca
-        rlca
-        rlca
-        or      e
-        ld      (ix+9), a
-        ld      a, (ix+8)
-        sra     a
-        sra     a
-        sra     a
-        sra     a
-        ld      e, a                    ; the step, signed
-        ld      a, (ix+4)
-        rrca
-        rrca
-        rrca
-        rrca
-        and     0x0F
-        add     a, e
-        bit     7, a
-        jr      z, 2f
-        xor     a                       ; not below 0
-2:      cp      16
-        jr      c, 21f
-        ld      a, 15                   ; nor above 15
-21:     rlca
-        rlca
-        rlca
-        rlca
-        ld      e, a
-        ld      a, (ix+4)
-        and     0x0F
-        or      e
-        ld      (ix+4), a
-        dec     (ix+8)
-3:      ld      a, (ix+6)               ; a sweep of the frequency
+; Each channel keeps its area while that has it, or goes to the first that has it (guess), or to
+; none. $1FF1 does this as soon as it starts a song too: when BurgerTime starts song 15 on the noise
+; in the area where song 9 had tone 3, tone 3's word goes to none in the same call.
+channels:
+        ld      hl, snd_on
+        ld      c, 0
+5:      ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        dec     hl
+        call    idle_de
+        jr      z, 6f
+        ld      a, (de)
+        cp      0xFF
+        jr      z, 6f
+        and     0xC0
+        cp      c
+        jr      z, 8f
+6:      call    first_area
+7:      ld      a, (ix+0)
         or      a
-        jr      z, 5f
+        jr      z, 71f
+        cp      0xFF
+        jr      z, 72f
+        and     0xC0
+        cp      c
+        jr      z, 73f
+72:     ld      de, 10
+        add     ix, de
+        jr      7b
+71:     ld      de, snd_idle
+        jr      74f
+73:     push    ix
+        pop     de
+74:     ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        dec     hl
+8:      inc     hl
+        inc     hl
+        ld      a, c
+        add     a, 0x40
+        ld      c, a
+        jr      nz, 5b
+        ret
+
+; One frame of area IX: the sweep of the attenuation, then the length, and on a note's last frame
+; (or step) the next note.
+area_frame:
+        call    sweep_att
+        ld      a, (ix+7)               ; a sweep of the frequency: the length counts its steps
+        or      a
+        jr      nz, 4f
+        ld      a, (ix+5)               ; else frames
+        dec     a
+        jp      z, next_note            ; the count stays 1
+        ld      (ix+5), a
+        ret
+4:      ld      a, (ix+6)
         ld      c, a
         and     0xF0
         cp      0x20
-        jr      c, 4f
-        ld      a, c
+        jr      c, 5f
+        ld      a, c                    ; not yet
         sub     0x10
         ld      (ix+6), a
         ret
-4:      ld      a, c
+5:      ld      a, (ix+5)
+        dec     a
+        jp      z, next_note
+        ld      (ix+5), a
+        ld      a, c
         and     0x0F
         ld      e, a
         rlca
@@ -403,99 +434,63 @@ area_frame:
         and     0xF0
         or      h
         ld      (ix+4), a
-5:      dec     (ix+5)
-        ret     nz
-        jp      next_note
+        ret
 
-; $1F61: once a frame, each channel's sound to the chip: tone n of OS7 is the chip's tone n - 1,
-; and the noise its noise; a channel that no area has is silent.
-play_songs:
-        push    af
-        push    bc
-        push    de
-        push    hl
-        push    ix
-        ld      a, (snd_count)
-        or      a
-        jr      z, 9f
-        ld      hl, snd_on+2            ; the tones
-        ld      c, 0x80                 ; the chip's tone 0
-1:      ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        inc     hl
-        ld      a, d
-        or      e
-        jr      nz, 2f
-        ld      a, c
-        or      0x1F                    ; silent
-        out     (0xFF), a
-        jr      3f
-2:      push    de
-        pop     ix
-        ld      a, (ix+3)
+; A sweep of the attenuation, if area IX has one: byte 8 the step (high 4 bits, signed) and a
+; count (low 4), byte 9 frames a step (high 4) and frames left until the next (low 4). Each step
+; takes one from the count, and the step that leaves it 0 ends the sweep without a change: Donkey
+; Kong's notes with a count of 1 left on their last frame keep their attenuation, and leave the
+; count 0 and the frames left at their start (song 4 at frame 1128, song 6 at 1021 in
+; `cvemu-dev compare --only 1FF4 --watch 7263`). It runs on a note's last frame too.
+sweep_att:
+        ld      a, (ix+8)
         and     0x0F
-        or      c
-        out     (0xFF), a               ; the low 4 bits
-        ld      a, (ix+4)
-        and     0x03
-        ld      b, a
-        ld      a, (ix+3)
-        rrca
-        rrca
-        rrca
-        rrca
-        and     0x0F
-        ld      e, a
-        ld      a, b
-        rlca
-        rlca
-        rlca
-        rlca
-        or      e
-        out     (0xFF), a               ; the top 6
-        ld      a, (ix+4)
-        rrca
-        rrca
-        rrca
-        rrca
-        and     0x0F
-        or      c
-        or      0x10
-        out     (0xFF), a               ; the attenuation
-3:      ld      a, c
-        add     a, 0x20
+        ret     z
+        ld      a, (ix+9)
+        dec     a
         ld      c, a
-        cp      0xE0
-        jr      nz, 1b
-        ld      hl, (snd_on)            ; the noise
-        ld      a, h
-        or      l
-        jr      nz, 4f
-        ld      a, 0xFF
-        out     (0xFF), a
-        jr      9f
-4:      push    hl
-        pop     ix
-        ld      a, (ix+4)
-        and     0x07
-        ld      hl, snd_ctrl
-        cp      (hl)
-        jr      z, 5f
-        ld      (hl), a                 ; writing the kind starts the noise again: only when it changes
-        or      0xE0
-        out     (0xFF), a
-5:      ld      a, (ix+4)
+        and     0x0F
+        jr      z, 1f
+        ld      (ix+9), c               ; not yet
+        ret
+1:      ld      a, c                    ; a step, and again after its frames
         rrca
         rrca
         rrca
         rrca
         and     0x0F
-        or      0xF0
-        out     (0xFF), a
-9:      pop     ix
-        pop     hl
-        pop     de
-        pop     bc
-        pop     af
+        or      c
+        ld      (ix+9), a
+        dec     (ix+8)
+        ld      a, (ix+8)
+        and     0x0F
+        ret     z
+        ld      a, (ix+8)
+        sra     a
+        sra     a
+        sra     a
+        sra     a
+        ld      e, a                    ; the step, signed
+        ld      a, (ix+4)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0x0F
+        add     a, e
+        bit     7, a
+        jr      z, 2f
+        xor     a                       ; not below 0
+2:      cp      16
+        jr      c, 3f
+        ld      a, 15                   ; nor above 15
+3:      rlca
+        rlca
+        rlca
+        rlca
+        ld      e, a
+        ld      a, (ix+4)
+        and     0x0F
+        or      e
+        ld      (ix+4), a
         ret

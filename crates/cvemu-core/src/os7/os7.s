@@ -973,6 +973,7 @@ write_vram:
 ; display off, call it, turn it on, and wait for a key from 1 to 8.
         .org    0x1979, 0xC9
         jp      options
+        .include "sound-out.s"
 
 ; $1B1D: where table A is in video memory, HL, as $1FB8. Blockade Runner calls it with A = 4 and
 ; HL = $1000 (the colours), then A = 1 and HL = $2000 (the sprites' patterns), when a game starts.

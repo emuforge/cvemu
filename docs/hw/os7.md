@@ -188,7 +188,7 @@ $1FEE gets B areas and HL, a table of 4-byte entries: a song's data and its area
 RAM (Donkey Kong: 13 songs at $B6FF, 7 areas from $7235). $1FF1 starts song B, $1FF4 moves each
 song on once a frame, and $1F61 sends each channel's sound to the chip; $1FD6 stops them all.
 Each of Donkey Kong's 13 songs reads to its end with these rules, which an agent's general
-knowledge first gave:
+knowledge first gave, and Coleco's OS7, watched, bears out (below):
 
 - A note's first byte has the channel in bits 6-7 (0 noise, 1 to 3 the tones). Bit 5 set: a
   rest of the low 5 bits' frames. Bit 4: the end, and with bit 3 too, the song starts again.
@@ -204,11 +204,61 @@ knowledge first gave:
 
 All 12 of Pitfall!'s songs read to their end with these rules too.
 
+### What Coleco's OS7 is seen to leave
+
+These come from watching Coleco's OS7 run the games (`cvemu-dev compare`, the harness's
+`guides/firmware.md`): at each call, ours runs the same call from the same state, and what each
+leaves in the game's RAM is compared, and the RAM before the next call shows what Coleco's left.
+Values that could be OS7's own bytes are never shown.
+
+- **The state:** $7020 the song table, $7022 to $7029 a word for each channel (the noise, tones 1,
+  2 and 3) with the area that it sounds, and $702A the noise's kind as last written ($FF after
+  $1FEE). A channel that no area has holds $024C, which Coleco's leaves there; ours uses the same
+  number to mean none, and never reads what is at that address. Ours keeps nothing else: the areas
+  end with a 0 after the last (a guess: Coleco's keeps no count of them anywhere that can be seen).
+  `--only 1FEE --watch 7020` in BurgerTime: after $1FEE, $7020 to $702A are the same on both sides.
+- **The area** (10 bytes): 0 the song (low 6 bits) and its channel (high 2), $FF when it does not
+  play; 1 and 2 where its next note is; 3 the frequency's low 8 bits; 4 the attenuation (high 4)
+  and the frequency's top 2 bits; 5 the frames left (or steps, below); 6 and 7 a sweep of the
+  frequency (its frames, its step); 8 a sweep of the attenuation (the step in the high 4 bits, a
+  count in the low 4); 9 its frames, a step every so many (high 4) and how many are left (low 4).
+- **$1FF1** gives the song's channel its area at once, and lets go of a channel that the area no
+  longer has: BurgerTime starts song 15 on the noise in the area where song 9 had tone 3, and
+  tone 3's word goes to none in the same call.
+- **A channel keeps its area** while that area has it; when it stops, the channel goes to the first
+  area that has it (a guess), or to none. The song started last is heard: BurgerTime starts song
+  16 on the noise while song 15 has it, $7022 goes to song 16's area, and back to 15's when 16 ends.
+- **A note's last frame** loads the next note, and the count stays 1; at the end of a song the area
+  is $FF with everything else as it was (BurgerTime's songs 7 and 15).
+- **A rest** leaves the attenuation $F0, and the frequency as it was.
+- **A note without sweeps** sets the frequency's step and the attenuation's count to 0, and keeps
+  bytes 6 and 9 (Zaxxon's song 15 keeps $11 at byte 6 from song 14's); a step of 0 is no sweep.
+- **A sweep of the attenuation** runs once a frame, the note's last frame too: byte 9's low 4 bits
+  count down, and at 0 come back to its high 4 bits with a step, which takes one from the count;
+  the step that leaves the count 0 ends the sweep without a change (Donkey Kong's songs 4 and 6:
+  its notes $82 $81 $22 $18 $1C $22 go up one in attenuation every 2 frames from the second
+  frame on).
+- **Noise with a sweep of the attenuation only** is 5 bytes: the first, the attenuation and kind,
+  the length, the sweep; byte 3 keeps the first byte (Zaxxon's song 1, `$02 $77 $37 $00 $00`).
+  Without sweeps it is laid out as a tone, 4 bytes (BurgerTime's songs 15 and 16,
+  `$00 $00 $24 $05`).
+- **An effect:** a note whose first byte has bit 2 set is followed by the address of a routine of
+  the game's. The area becomes song $3E with the note's channel, and its bytes 1 and 2 that
+  address. The routine is called with HL at the note after the effect and A the song, then the
+  code 7 bytes after it with IX the area, in the same call and once each frame after; it sets the
+  area's frequency and attenuation itself. Zaxxon's song 2 is one such note, `$C4 $25 $C6`, its
+  engine: its routine at $C625 is `ld ($728B), hl; ld ($728D), a; ret`, and Coleco's leaves
+  $C21B and 2 there; the code at $C62C sets the area's bytes 3, 4, 6 and 7 at once. Turbo,
+  Destructor and The Dukes of Hazzard have such routines. How an effect ends is not known: these
+  play until the game writes $FF over the area.
+
+Over the 148 games of the lab, the games in which ours of $1FF1 changes what the game does next
+fell from 89 to 4, of $1FF4 from 54 to 6 and of $1FEE from 84 to 2 (`tools/firmware.py rank`).
+One call is still not understood: BurgerTime's $1FF1 of song 16 at frame 1409 leaves its area $FF
+in Coleco's, where the same call later starts it.
+
 Global state is at $7020-$702A: the games that play songs keep that free (Donkey Kong's work
-buffer ends at $701F and its controller map starts at $702B, as do five others'). Which of two
-areas on one channel sounds is a guess (the first in the table). Donkey Kong plays its intro
-(songs 5 and 6), its tune under the game (1), steps (4 and 8 in turn), jumps (11) and its
-death (12, 13) so; how it sounds against the video is still to be heard.
+buffer ends at $701F and its controller map starts at $702B, as do five others').
 
 ## Not written yet
 
