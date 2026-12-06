@@ -15,16 +15,26 @@
 ; address and the byte for PUTOBJ), and draws it then, from what is in its status at that moment.
 ; ---------------------------------------------------------------------------------------------
 
+;
+; Its state is where Coleco's OS7 keeps it (watched: cvemu-dev compare --only 1FFA --watch 73C8 in
+; Carnival, whose queue of 15 is at $7235): $73CA how many entries, $73CB the index of the end and
+; $73CC of the start, $73CD the end's address, $73CF the start's and $73D1 the queue's. After
+; $1FE5 Coleco's leaves $0F, 0, 0, $7235, $7235, $7235; each object queued moves the end on 3 bytes
+; and 1 in its index, and gives back the index in A and the end in DE.
+
 ; $1FE5: A entries at HL.
 init_writer:
         ld      (qsize), a
         ld      (qbase), hl
+        ld      (qtailp), hl
+        ld      (qheadp), hl
         xor     a
         ld      (qhead), a
         ld      (qtail), a
         ret
 
-; Puts IX and B at the end of the queue; carry when there is none, or no room.
+; Puts IX and B at the end of the queue; carry when there is none, or no room. A the end's index
+; and DE its address after it.
 enqueue:
         ld      a, (qsize)
         or      a
@@ -32,25 +42,16 @@ enqueue:
         ret     z
         ld      c, a
         ld      a, (qtail)
-        ld      e, a
         inc     a
         cp      c
         jr      c, 1f
         xor     a
-1:      ld      d, a                    ; where the end will be
+1:      ld      d, a                    ; the end's index after it
         ld      a, (qhead)
         cp      d
         scf
         ret     z                       ; full
-        ld      a, d
-        ld      (qtail), a
-        ld      a, e
-        add     a, a
-        add     a, e
-        ld      e, a
-        ld      d, 0
-        ld      hl, (qbase)
-        add     hl, de
+        ld      hl, (qtailp)
         push    ix
         pop     de
         ld      (hl), e
@@ -58,6 +59,16 @@ enqueue:
         ld      (hl), d
         inc     hl
         ld      (hl), b
+        inc     hl
+        ld      a, (qtail)
+        inc     a
+        cp      c
+        jr      c, 2f
+        xor     a                       ; round to the start
+        ld      hl, (qbase)
+2:      ld      (qtail), a
+        ld      (qtailp), hl
+        ex      de, hl
         or      a
         ret
 
@@ -74,28 +85,27 @@ writer:
         ld      a, (qtail)
         cp      c
         jr      z, 9f
-        ld      a, c
-        add     a, a
-        add     a, c
-        ld      e, a
-        ld      d, 0
-        ld      hl, (qbase)
-        add     hl, de
+        ld      hl, (qheadp)
         ld      e, (hl)
         inc     hl
         ld      d, (hl)
         inc     hl
         ld      b, (hl)
+        inc     hl
         push    de
         pop     ix
         ld      a, c
         inc     a
+        push    hl
         ld      hl, qsize
         cp      (hl)
+        pop     hl
         jr      c, 2f
         xor     a
+        ld      hl, (qbase)
 2:      ld      (qhead), a
-        call    put_semi
+        ld      (qheadp), hl
+        call    put_obj
         jr      1b
 9:      pop     iy
         pop     ix
@@ -272,7 +282,9 @@ act_group:
         ret
 
 ; $1FFA: IX = the object, B = a byte that its kind may use (not by these kinds yet). Draws it at
-; its status' frame, x and y. With $73C6 set, characters are drawn from the write queue.
+; its status' frame, x and y. With $73C6 set, the object goes into the write queue whole, of any
+; kind, and $1FE8 draws it: Carnival's group of 10 parts takes one entry in Coleco's queue, and its
+; sprites too (watched: cvemu-dev compare --only 1FFA --watch 73C8).
 putobj:
         push    af
         push    bc
@@ -280,7 +292,13 @@ putobj:
         push    hl
         push    ix
         push    iy
-        call    put_obj
+        ld      a, (defer)
+        or      a
+        jr      z, 1f
+        call    enqueue
+        jr      nc, 2f
+1:      call    put_obj                 ; no queue, or no room: now
+2:
         pop     iy
         pop     ix
         pop     hl
@@ -289,23 +307,18 @@ putobj:
         pop     af
         ret
 
+; Draws object IX now, whatever its kind.
 put_obj:
         ld      l, (ix+0)
         ld      h, (ix+1)
         ld      a, (hl)
         and     0x0F
-        jr      z, 1f
+        jr      z, put_semi
         cp      3
         jp      z, put_sprite
         cp      4
         jp      z, put_group
         ret
-1:      ld      a, (defer)
-        or      a
-        jr      z, put_semi
-        call    enqueue
-        ret     nc
-        ; no queue, or no room: now
 
 ; Draws characters' object IX at its frame, x and y: its names into the name table, at x / 8 and
 ; y / 8, the part of it that is on the screen (32 x 24).
