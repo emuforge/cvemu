@@ -1,8 +1,7 @@
 # Status
 
 What works today, and what does not. `ROADMAP.md` says what comes next. What games do on cvemu is in
-[its compatibility database](https://emuforge.org/emulators/cvemu/compatibility/), and not here. It
-has no results yet.
+[its compatibility database](https://emuforge.org/emulators/cvemu/compatibility/), and not here.
 
 ## The console
 
@@ -14,7 +13,7 @@ has no results yet.
 | Memory and ports | 1 KB of RAM, the cartridge at $8000, the ports of the video chip, the sound chip and the controllers ([the console](hw/console.md)) |
 | Cartridges | ROM up to 32 KB, and boards with banks of 16 KB up to 1 MB ([cartridges](hw/cartridges.md)) |
 | Controllers | Two hand controllers: the joystick, both fire buttons and the keypad ([controllers](hw/controllers.md)) |
-| OS7 | Our own, written from what games do. Most of what games call is there; what is not, and what is a guess, is on [its page](hw/os7.md#not-written-yet) |
+| OS7 | Our own, written from what games do, and checked against Coleco's, watched at its boundary: what each routine leaves is compared call by call over the lab's games ([development](development.md#watching-the-original)). Most of what games call is there; what is not, what is a guess, and the known differences are on [its page](hw/os7.md#known-differences) |
 | Regions | NTSC (TMS9928A, 262 lines) and PAL (TMS9929A, 313 lines) |
 | Savestates | All of the console, in forge's `forge-state` |
 
@@ -43,7 +42,7 @@ and what is missing here. Take a row out when a test shows that it is kept.
 | 5 | rewind, which forge does not have yet |
 | 7 | determinism is by design, and the lab's `steady` check compares runs of a person's games, and runs from a savestate. It is not yet a test that every check runs |
 | 8 | no speed standard yet, and the app is not measured in use |
-| 9 | the lab is there, and no results are published yet. The app has not been tested as a player sees it |
+| 9 | the app has not been tested as a player sees it |
 
 ## Known gaps and guesses
 
