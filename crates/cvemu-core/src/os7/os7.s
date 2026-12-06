@@ -253,12 +253,7 @@ random:
 ; (bit 0 up, 1 right, 2 down, 3 left, high while held), and the keypad the key's number: 0 to 9,
 ; 10 for * and 11 for #, or $0F for none: what Coleco's OS7 leaves there too (cvemu-dev compare
 ; --only 1FEB in Beamrider, Gorf, Spy Hunter and Donkey Kong: no call differs in RAM).
-poll:
-        push    bc
-        push    de
-        push    hl
-        push    ix
-        push    iy
+poll:                                   ; keeps no registers, as Coleco's (as $1FF4)
         call    controller_scan         ; both controllers into $73EE to $73F1, as $1F76
         ld      ix, (0x8008)
         push    ix
@@ -308,11 +303,6 @@ poll:
         inc     iy
         inc     hl
         djnz    1b
-        pop     iy
-        pop     ix
-        pop     hl
-        pop     de
-        pop     bc
         ret
 
 ; Field C of the controller whose pairs are at DE and fields at IY reads A now. A field is taken

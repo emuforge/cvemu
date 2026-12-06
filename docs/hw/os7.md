@@ -90,7 +90,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1F6D, $1F70 | as $1F6A, each item upside down (in mode II its colours too), or turned a quarter clockwise | what they are came first from an agent's general knowledge of OS7; Chuck Norris - Superkicks draws its tree's trunk whole and even with them, and jagged without; which way the turn goes is a guess |
 | $1F73 | each of BC items of table A from DE on, twice as wide and high, as four items from HL on: top left, bottom left, top right, bottom right | what it does came first from an agent's general knowledge of OS7; Montezuma's Revenge makes its letters A to Z large from $80 on, and its title is rows of those names in that order ("MONTEZUMA" is $B0 $B2 $B8 $BA ... over $B1 $B3 $B9 $BB ...) |
 | $1F85 | graphics mode I, names $1800, patterns $0000, colours $2000, sprite attributes $1B00, sprite patterns $3800, display off | 72 games; after it James Bond 007 fills $10 bytes of colours at $2000 (mode I's table is 32), Evolution ends its sprites at $1B00, Pitfall! loads sprites and names through $1FBE |
-| $1F7F | our font as characters $20-$7F of the pattern table, at their ASCII codes | 66 games; Pitfall II, in mode II, then reads its digits back from $0180 ($30 x 8), and draws its title in it |
+| $1F7F | our font as characters $1D-$7F of the pattern table, at their ASCII codes (©, ™ at $1D-$1F) | 66 games; Pitfall II, in mode II, then reads its digits back from $0180 ($30 x 8), and draws its title in it. **Watched**: Coleco's writes characters $1D to $1F too (`cvemu-dev compare --only 1F7F` in Popeye: $20E8 to $20FB); what it writes is its own font, and ours is ours |
 | $1F76 | both controllers into $73EE-$73F1: the sticks, then the keypads, as the port reads them, inverted (a bit is 1 while its line is low; bit 7 set, as the port reads it 0) | 37 games; Montezuma's Revenge compares $73F0 with $82, $88 and $83 for levels 1, 2 and 3, Chuck Norris - Superkicks with 2 and 8 for one and two players, Star Trek watches for 7 and $B; Pitfall! ANDs $73EE with $0F for its directions. These also showed that the keypad's line codes (cvemu-core's `controller::KEYPAD`) had two pairs of bits the other way round |
 | $1F61, $1FD6, $1FEE, $1FF1, $1FF4 | songs, below | Donkey Kong's 13 songs; 85 to 128 games call these |
 | $1F64-$1FB5 | the entries with arguments after the CALL, as above | Donkey Kong and Smurf |
@@ -186,7 +186,7 @@ was drawn as a jumble of names. Donkey Kong calls ACTIVATE only when it sets an 
 
 $1FEE gets B areas and HL, a table of 4-byte entries: a song's data and its area of 10 bytes in
 RAM (Donkey Kong: 13 songs at $B6FF, 7 areas from $7235). $1FF1 starts song B, $1FF4 moves each
-song on once a frame, and $1F61 sends each channel's sound to the chip; $1FD6 stops them all.
+song on once a frame, and $1F61 sends each channel's sound to the chip; $1FD6 silences the chip and nothing else (Coleco's takes 212 cycles in every call and leaves RAM as it was: Popeye calls it before it has a song table, with its own bytes at $7020). $1F61, $1FF4 and $1FEB keep no registers, as Coleco's do not: Donkey Kong Junior's stack in its NMI reaches the 0 after its last area, and ours pushed it over
 Each of Donkey Kong's 13 songs reads to its end with these rules, which an agent's general
 knowledge first gave, and Coleco's OS7, watched, bears out (below):
 
@@ -259,6 +259,14 @@ in Coleco's, where the same call later starts it.
 
 Global state is at $7020-$702A: the games that play songs keep that free (Donkey Kong's work
 buffer ends at $701F and its controller map starts at $702B, as do five others').
+
+## Known differences
+
+- **Popeye** reads $2E0 bytes of the font back from video memory into RAM at $715E ($8389),
+  which runs past $73FF into the start of RAM and over its own stack, return addresses included.
+  With Coleco's OS7 it goes on as if nothing happened; with ours it returns into the bytes of our
+  font and starts again every 42 frames. What those bytes are in Coleco's font is not looked for:
+  it is Coleco's content. It stays a difference until a game shows another way through.
 
 ## Not written yet
 

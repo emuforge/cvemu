@@ -92,31 +92,12 @@ no_table:
         pop     hl
         ret
 
-; $1FD6: silences the chip and stops every song.
+; $1FD6: silences the chip's four channels, and nothing else. Coleco's takes 212 cycles in every
+; call watched and touches no RAM: Popeye calls it before it has a song table, with its own bytes
+; at $7020, and Coleco's leaves them as they were (cvemu-dev compare --only 1FD6). The songs go on
+; at the next $1F61, unless the game stops them.
 turn_off_sound:
-        push    af
-        push    bc
-        push    de
-        push    ix
-        call    no_table
-        jr      z, 2f
-        call    first_area
-        ld      de, 10
-1:      ld      a, (ix+0)
-        or      a
-        jr      z, 3f
-        ld      (ix+0), 0xFF
-        add     ix, de
-        jr      1b
-3:      push    hl
-        call    snd_none
-        pop     hl
-2:      call    sound_off
-        pop     ix
-        pop     de
-        pop     bc
-        pop     af
-        ret
+        jp      sound_off
 
 ; IX = the first area.
 first_area:
@@ -303,12 +284,10 @@ next_note:
 
 ; $1FF4: once a frame, each area that plays goes on: its sweeps, and its next note when the
 ; last is over. Then each channel goes to the first area that has it.
+; Like Coleco's, it keeps none of the registers (they differ after it in every game watched), and
+; so little goes on the stack: Donkey Kong Junior's stack in its NMI comes down to the byte after
+; its last area, the 0 that ends them.
 sound_man:
-        push    af
-        push    bc
-        push    de
-        push    hl
-        push    ix
         call    no_table
         jr      z, 9f
         call    first_area
@@ -329,12 +308,7 @@ sound_man:
         add     ix, de
         jr      1b
 3:      call    channels
-9:      pop     ix
-        pop     hl
-        pop     de
-        pop     bc
-        pop     af
-        ret
+9:      ret
 
 ; Each channel keeps its area while that has it, or goes to the first that has it (guess), or to
 ; none. $1FF1 does this as soon as it starts a song too: when BurgerTime starts song 15 on the noise

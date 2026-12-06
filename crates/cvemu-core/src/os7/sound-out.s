@@ -6,12 +6,7 @@
 
 ; $1F61: once a frame, each channel's sound to the chip: tone n of OS7 is the chip's tone n - 1,
 ; and the noise its noise; a channel that no area has is silent.
-play_songs:
-        push    af
-        push    bc
-        push    de
-        push    hl
-        push    ix
+play_songs:                             ; keeps no registers, as $1FF4
         ld      hl, snd_on+2            ; the tones
         ld      c, 0x80                 ; the chip's tone 0
 1:      ld      e, (hl)
@@ -85,12 +80,7 @@ play_songs:
         and     0x0F
         or      0xF0
         out     (0xFF), a
-9:      pop     ix
-        pop     hl
-        pop     de
-        pop     bc
-        pop     af
-        ret
+9:      ret
 
 ; Z when DE is no area: snd_idle, or 0 before $1FEE.
 idle_de:

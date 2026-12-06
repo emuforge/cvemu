@@ -86,7 +86,7 @@ controller_scan:
         pop     af
         ret
 
-; $1F7F: our font as characters $20 to $7F of the pattern table, at their ASCII codes. 66 games
+; $1F7F: our font as characters $1D to $7F of the pattern table, at their ASCII codes. 66 games
 ; call it; Pitfall II calls it in mode II and then reads 10 characters back from $0180, its
 ; digits "0" to "9" ($30 x 8), to use them itself.
 load_ascii:
@@ -95,10 +95,10 @@ load_ascii:
         push    de
         push    hl
         push    iy
-        ld      a, 3
-        ld      de, 0x20
-        ld      hl, 0x15A3              ; the font (font.s)
-        ld      iy, 0x60
+        ld      a, 3                    ; from $1D: Coleco's writes characters $1D to $1F too
+        ld      de, 0x1D                ; (cvemu-dev compare --only 1F7F in Popeye: $20E8 to
+        ld      hl, 0x158B              ; $20FB); ours are its own (c) and (tm), font.s
+        ld      iy, 0x63
         call    put_table
         pop     iy
         pop     hl
