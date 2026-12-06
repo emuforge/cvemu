@@ -81,8 +81,15 @@ content, and is told only as where and how much. The stack below the game's is n
 that OS7 changed after reading them, or kept in RAM from an earlier call, are not recognised: keep that
 in mind before taking a value over.
 
-For the whole library, run it on each game of `apps/cvemu-lab/games.tsv` (16 at a time) and sum up by
-address; the routines in which ours changes how most games go on come first. A finding becomes a change
+The comparison is forge's `forge-firmware`; `apps/cvemu-dev/src/compare.rs` tells it what it needs of
+the ColecoVision. For the whole library, forge's `tools/firmware.py` runs it on each game and ranks
+the routines, those in which ours changes how most games go on first (keep OUT outside the repository):
+
+```
+python3 FORGE/tools/builds.py cases /tmp/cases.json --games GAMES --end .zip -- --frames 2400 --plays
+python3 FORGE/tools/firmware.py run target/release/cvemu-dev /tmp/cases.json /tmp/fw --firmware OS7.ROM --jobs 16
+python3 FORGE/tools/firmware.py rank /tmp/fw --before /tmp/fw-before
+``` A finding becomes a change
 to `os7.s` with the record that the harness asks for: what was watched, the command, how many calls
 agree, and what is still a guess (`$1FFD` in `os7.s` is an example).
 

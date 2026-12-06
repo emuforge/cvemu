@@ -17,11 +17,11 @@ publish = false
 
 [workspace.dependencies]
 # The chips that know no console, in forge.
-forge-sn76489 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
-forge-tms9918 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
-forge-z80 = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+forge-sn76489 = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
+forge-tms9918 = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
+forge-z80 = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
 # How all state is saved. Each is a pinned commit: forge is not changed from here, and a newer one is a change of this hash.
-forge-state = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }
+forge-state = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

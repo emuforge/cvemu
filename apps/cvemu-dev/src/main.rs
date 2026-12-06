@@ -382,10 +382,9 @@ fn main() -> ExitCode {
             eprintln!("--firmware {path}: OS7 is 8192 bytes, and this is {}", dump.len());
             return ExitCode::from(1);
         };
-        let id = files::game_id(&os7);
-        match compare::KNOWN.iter().find(|(hash, _)| *hash == id) {
-            Some((_, name)) => eprintln!("firmware: {name}"),
-            None => eprintln!("firmware: SHA-1 {id} is no dump that this knows; going on"),
+        match forge_firmware::identify(&os7, &compare::KNOWN) {
+            Ok(name) => eprintln!("firmware: {name}"),
+            Err(id) => eprintln!("firmware: SHA-1 {id} is no dump that this knows; going on"),
         }
         console.set_os7(Box::leak(Box::new(os7)));
     }
@@ -514,18 +513,18 @@ fn main() -> ExitCode {
                 eprintln!("compare needs --firmware");
                 return ExitCode::from(2);
             }
-            let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
-            let only = value("--only").and_then(|v| u16::from_str_radix(v, 16).ok());
-            let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
-            compare::compare(
-                &mut console,
-                &cvemu_core::os7::OS7,
+            let options = forge_firmware::Options {
                 frames,
-                &input,
-                calls,
-                only,
-                watch,
-            );
+                detail: value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0),
+                only: value("--only").and_then(|v| u32::from_str_radix(v, 16).ok()),
+                watch: value("--watch")
+                    .and_then(|v| u32::from_str_radix(v, 16).ok())
+                    .map(|at| ("ram".to_string(), at)),
+                ..forge_firmware::Options::default()
+            };
+            let mut machine = compare::Colecovision { console, ours: &cvemu_core::os7::OS7 };
+            let report = forge_firmware::compare(&mut machine, &|frame| input(frame), &options);
+            print!("{}", report.text());
             return ExitCode::SUCCESS;
         }
         "regs" => {
