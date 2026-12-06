@@ -372,9 +372,13 @@ keypad:
         .byte   0x0F, 8, 4, 5, 0x0F, 7, 11, 2, 0x0F, 10, 0, 9, 3, 1, 6, 0x0F
 
 ; The game option screen. Donkey Kong calls only this at its start, with nothing in its
-; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. It is in graphics mode
-; II, which the game keeps: Donkey Kong never writes register 0, and loads its characters and
-; colours in mode II's three thirds (items 0, $100 and $200 of the pattern and colour tables). A video of Donkey Kong on
+; registers, and then reads the keypad (cvemu-dev os7); 37 games call it. Where it leaves the VDP
+; is where Coleco's OS7 leaves it (watched: cvemu-dev regs and vram with --firmware, Donkey Kong at
+; frame 800): graphics mode I, registers $00 $80 $06 $80 $00 $36 $07 $04 and then $C0 in register
+; 1, the patterns at $0000 with the font's characters, the 32 colours at $2000 all $F4, the names
+; at $1800, and the rest of video memory clear. Games that keep the patterns at $0000 and draw with
+; character 0 rest on that: Venture's empty space showed the $F4s that our screen in mode II left
+; there. Donkey Kong sets mode II and its tables itself when its game starts. A video of Donkey Kong on
 ; a ColecoVision shows what is on the screen then: "TO SELECT GAME OPTION, PRESS BUTTON ON KEYPAD."
 ; and the 8 options of skill 1 to 4 for one and two players, white on dark blue, from column 5 on
 ; rows 1, 3, 6, 8, 10, 12, 15, 17, 19 and 21. The text is in no cartridge, so it is OS7's. Ours
@@ -387,9 +391,9 @@ options:
         push    hl
         ld      bc, 0x0180              ; register 1: 16 KB, the display off
         call    write_register
-        ld      bc, 0x0002              ; register 0: graphics mode II, which games then keep
+        ld      bc, 0x0000              ; register 0: graphics mode I
         call    write_register
-        ld      a, 0                    ; the tables, where most games have them
+        ld      a, 0                    ; the tables
         ld      hl, 0x1B00
         call    set_table
         ld      a, 1
@@ -398,38 +402,26 @@ options:
         ld      a, 2
         ld      hl, 0x1800
         call    set_table
-        ld      a, 3                    ; patterns at $2000 and colours at $0000: Donkey Kong,
-        ld      hl, 0x2000              ; which keeps them, fills $60 bytes at $0510 with $F0 to
-        call    set_table               ; make its 12 characters from $A2 (its digits) white,
-        ld      a, 4                    ; which is their colours there, and shows them white
-        ld      hl, 0x0000              ; in the video
+        ld      a, 3                    ; patterns at $0000
+        ld      hl, 0x0000
+        call    set_table
+        ld      a, 4                    ; colours at $2000
+        ld      hl, 0x2000
         call    set_table
         ld      hl, 0x0000              ; all of video memory clear
         ld      de, 0x4000
         xor     a
         call    fill_vram
-        ld      de, 0x2100              ; the font's $20 to $5F as characters $20 to $5F, in
-1:      ld      hl, 0x15A3              ; each third of the screen
+        ld      hl, 0x15A3              ; the font's $20 to $5F as characters $20 to $5F
+        ld      de, 0x0100
         ld      bc, 0x0200
-        push    de
         call    write_vram
-        pop     de
-        ld      a, d
-        add     a, 0x08
-        ld      d, a
-        cp      0x39
-        jr      c, 1b
-        ld      hl, 0x0000              ; every character white on dark blue, in each third
-        ld      de, 0x1800
+        ld      hl, 0x2000              ; every character white on dark blue: the colour
+        ld      de, 0x0020              ; table's 32 bytes
         ld      a, 0xF4
         call    fill_vram
-        ld      hl, 0x1B00              ; no sprites
-        ld      de, 0x0001
-        ld      a, 0xD0
-        call    fill_vram
-        ld      bc, 0x0700              ; register 7: the backdrop black. The blue is the
-        call    write_register          ; characters' own; Donkey Kong never sets register 7,
-                                        ; and its game is on black in the video
+        ld      bc, 0x0704              ; register 7: the backdrop dark blue
+        call    write_register
         ld      hl, option_text
         ld      a, 10
 1:      push    af
