@@ -84,7 +84,7 @@ in mind before taking a value over.
 For the whole library, run it on each game of `apps/cvemu-lab/games.tsv` (16 at a time) and sum up by
 address; the routines in which ours changes how most games go on come first. A finding becomes a change
 to `os7.s` with the record that the harness asks for: what was watched, the command, how many calls
-agree, and what is still a guess (`$1FFD` is the first).
+agree, and what is still a guess (`$1FFD` in `os7.s` is an example).
 
 A game that calls an address inside OS7, and not its table at $1F61, mostly wants a routine that
 the table has: compare the registers that it passes and what it does next with the table's

@@ -67,7 +67,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 
 | Entry | What ours does | What it rests on |
 |---|---|---|
-| reset | silence the sound chip, clear $73B9-$73FF, stack at $73B9, jump to the address at $800A if the cartridge starts with $AA55 or $55AA. No title screen (the owner's decision) | 199 of 200 cartridges start so; games that set their own stack put it under $73B9 |
+| reset | silence the sound chip, clear $73B9-$73FF, $0033 at $73C8 (watched, as `$1FFD`), stack at $73B9, jump to the address at $800A if the cartridge starts with $AA55 or $55AA. No title screen (the owner's decision) | 199 of 200 cartridges start so; games that set their own stack put it under $73B9 |
 | $0008-$0038, $0066 | jump to the cartridge's slots at $800C, $800F ... $801E (INT) and $8021 (NMI) | each slot holds a JP, RET or RETI in the cartridges |
 | $006A, $006C | words pointing at the font's "A" and "0" | about 30 games read them and copy 26 or 10 characters from there |
 | $158B-$15A2 | © ($1D), and ™ over two cells ($1E $1F) | 60 cartridges' own text has $1D before a year and $1E $1F after a title; Sewer Sam, Aquattack, Flipper Slipper, Sector Alpha and Super Cross Force copy them from $158B |
@@ -78,7 +78,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $1FB8 | set where VDP table A is (0 sprite attributes, 1 sprite patterns, 2 names, 3 patterns, 4 colours) to HL | each number's addresses step as that table's do; Donkey Kong's $1F8B gives 0 to 4 with $1C00, $3800, $1800 ... |
 | $1FBE, $1FBB | copy IY items of table A from number DE on, from HL, and back | Antarctic Adventure, Donkey Kong; items 4, 8, 1, 8 bytes, colours 8 in mode II |
 | $1FDC | read the VDP status into A | Frogger, Decathlon, Gyruss take one NMI only without it |
-| $1FFD | a random number in HL and A (our own LFSR), its state at $73C8 | Donkey Kong uses L; 40 games touch $73C8 |
+| $1FFD | a random number: the word at $73C8 one bit to the left, bit 15 XOR bit 8 as the new bit 0; HL is the new word and A its low byte. The word is $0033 when the cartridge starts | **watched**: Coleco's OS7 does this in all 10,127 calls of 12 games whose values could be shown (`cvemu-dev compare --only 1FFD --watch 73C8`). Donkey Kong uses L; 40 games touch $73C8 |
 | $1F79 | read controller H's half L: 0 the stick (H fire, L directions, E spinner), 1 the keypad (H the other button, L the key) | most callers pass HL=1 and compare L with $0F, "no key"; others HL=0 and test bit 6 of H; Destructor reads E |
 | $1FEB | read both controllers into the map at the header's $8008 | games set $90/$9B/$9F for each controller and $0F in fields 6 and 11; 56 games answer the controller with it |
 | $1F7C | the game option screen, in graphics mode II, patterns at $2000 and colours at $0000, display on, no frame interrupt | its text is in no cartridge; a video of Donkey Kong on a ColecoVision shows it; Donkey Kong keeps that mode and those tables |

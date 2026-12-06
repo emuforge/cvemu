@@ -13,8 +13,8 @@ and not to them. Each chip crate's `README.md` in forge names what that chip res
 
 - The source of any other emulator of the ColecoVision, SG-1000, Master System or MSX, or of a Z80,
   TMS9918 or SN76489 inside one, in any language, HDL too.
-- **Coleco's ROM (OS7),** and any listing or disassembly of it. cvemu runs its own program in its
-  place, and needs nothing but the game.
+- **Any listing or disassembly of Coleco's ROM (OS7),** and its bytes: none are in cvemu. It runs its
+  own program in its place, and needs nothing but the game.
 - Coleco's programmer's guide and technical manuals, which are confidential, and the documents of
   OS7's calls that rest on them: every such document that was found does.
 - Lists of boards or game settings from other emulators.
@@ -27,6 +27,11 @@ show. Agents' knowledge of OS7 from their training was used only as a guess, whi
 before it stayed. [OS7, the console's own program](docs/hw/os7.md) says what each routine does, and
 which game shows it.
 
+- **Coleco's OS7 watched while it runs,** from a developer's dump of their own console, only where it
+  meets the game: what each call is given and gives back, and what it leaves in RAM, video
+  memory and the chips (`cvemu-dev compare`, [development](docs/development.md#watching-the-original)).
+  It was never disassembled, and no instruction inside it was logged. Values that could be its own
+  bytes are hidden by the tool. The routines that rest on this say so in [OS7](docs/hw/os7.md).
 - **Videos of games on a ColecoVision that the person gave** (Donkey Kong, Aquattack), to compare pictures
   and sound with, from outside.
 - Its font is our own, drawn for cvemu (`tools/font.py`).

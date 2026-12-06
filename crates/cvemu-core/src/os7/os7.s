@@ -170,6 +170,10 @@ start:
         ; they stayed 0. Where the title leaves them is a guess, the places that 72 games give
         ; $1F85.
         call    mode_1
+        ; The random numbers' word, as Coleco's OS7 leaves it when the cartridge starts (cvemu-dev
+        ; compare --watch 73C8: $0033 at the first call in every game watched; `random`).
+        ld      hl, 0x0033
+        ld      (seed), hl
         ; The cartridge's signature, either way round.
         ld      hl, (0x8000)
         ld      de, 0x55AA              ; $AA at $8000, $55 at $8001
@@ -225,28 +229,20 @@ read_status:
         ret
 
 ; $1FFD: a random number, in HL and in A (as L). 73 games call it (Donkey Kong at $B0B5, then
-; uses L), and 40 read or write its state at $73C8 themselves. The numbers are ours: a 16-bit
-; Galois LFSR with the taps $B400 (x^16 + x^14 + x^13 + x^11 + 1, a maximal-length polynomial),
-; stepped 8 times a call so that each byte is new; the real OS7's numbers are not known, and only
-; whether a game plays matters. (Until 2026-12-05 this was at $1F79, which is the controllers'.)
+; uses L), and 40 read or write its state at $73C8 themselves. **Watched at the boundary** (cvemu-dev
+; compare --only 1FFD --watch 73C8): in 12 games, all 10,127 calls whose values could be shown move the word at $73C8 one bit to the
+; left, with bit 15 XOR bit 8 of the old word as the new bit 0, and in all 22,512 calls where the
+; registers could be shown, HL is the new word and A its low byte. The word is $0033 when the
+; cartridge starts (`start`). Its flags are not matched: no game is known to test them.
 random:
-        push    bc
         ld      hl, (seed)
         ld      a, h
-        or      l
-        jr      nz, 1f
-        ld      hl, 0xACE1              ; a state of 0 would stay 0
-1:      ld      b, 8
-2:      srl     h
-        rr      l
-        jr      nc, 3f
-        ld      a, h
-        xor     0xB4
-        ld      h, a
-3:      djnz    2b
+        rlca                            ; bit 0: bit 15 of the word, bit 1: bit 8
+        xor     h                       ; bit 0: bit 15 XOR bit 8
+        rra                             ; into the carry
+        adc     hl, hl                  ; the word one to the left, the carry as bit 0
         ld      (seed), hl
         ld      a, l
-        pop     bc
         ret
 
 ; Reads both controllers into the cartridge's controller map, whose address is at $8008 in its

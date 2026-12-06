@@ -27,10 +27,11 @@ anything with a real console, as there was none to compare with.
 
 | Used | Not used |
 |---|---|
-| TI's data sheets for the video and sound chips, through forge's crates and for what OS7 writes to them | Coleco's ROM, and any listing or disassembly of it |
+| TI's data sheets for the video and sound chips, through forge's crates and for what OS7 writes to them | any listing or disassembly of Coleco's ROM, and its bytes |
 | Jay Tilton's page on the controller port | Coleco's programmer's guide and technical manuals, and documents that rest on them |
 | what games do: what they call, pass and read in OS7, what they write to the chips, and what they show | another emulator's source, or its list of games |
 | videos of games on a ColecoVision, from outside | |
+| Coleco's OS7 from a developer's own console, watched where it meets the game | a trace of what runs inside it |
 
 ## How OS7 was found
 
@@ -68,6 +69,14 @@ a video of the game, Aquattack's objects against another. Savestates from the pe
 straight to what was wrong. Pictures of the whole library at the same frame, with a score of how much
 each one draws (`tools/pictures.sh`), showed which change helped and which hurt.
 
+### Watched against Coleco's OS7
+
+Coleco's OS7, from a dump of a developer's own console, runs a game in `cvemu-dev compare`, and each call
+is run again with ours from the same state ([the harness's rules](https://github.com/emuforge/harness/blob/main/guides/firmware.md)).
+Only what crosses between the game and OS7 is compared, and values that could be OS7's own bytes are
+hidden. Over the lab's games, it ranks the routines by how many games ours changes, and a routine rests
+on it when its comment says "watched", with the command and how many calls agree.
+
 ## What it can show, and what it cannot
 
 - **What a game does not show is not there.** A routine that no game calls, or one whose result no game
@@ -76,4 +85,5 @@ each one draws (`tools/pictures.sh`), showed which change helped and which hurt.
   OS7: the games bear them out, and the comment says which.
 - **Games that use OS7's own bytes** see ours, and not Coleco's. Boulder Dash takes its random numbers from
   them, and so does other things than on a ColecoVision.
-- Nobody has compared it with a real console, and nobody has played a game to its end on it.
+- Nobody has compared it with a real console, and nobody has played a game to its end on it. Routines
+  are compared with Coleco's OS7 running in cvemu, which is not a real console.
