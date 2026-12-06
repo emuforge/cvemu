@@ -29,8 +29,7 @@ qsize   =       0x73CA                  ; the write queue: its entries, first, e
 qhead   =       0x73CB
 qtail   =       0x73CC
 qbase   =       0x73CD
-tnext   =       0x73D1                  ; the next free word of the timers' second table
-timers  =       0x73D3                  ; a word: the game's table of timers ($1FC7)
+timers  =       0x73D3                  ; a word: the game's table of timers ($1FC7), where Coleco's keeps it
 tdata   =       0x73D5                  ; a word: the game's second table, for long repeating timers
 o_w     =       0x73DE                  ; put_semi's own (it runs in the NMI too)
 o_h     =       0x73DF
@@ -474,40 +473,32 @@ option_text:
         .byte   23
         .ascii  "8 = SKILL 4/TWO PLAYERS"
 
-; The timers. What games show (cvemu-dev os7, 20 games): $1FC7 gets two places in RAM, HL and
-; DE a few bytes after it (Beamrider 3, BurgerTime 9, Frenzy 37), before any timer is asked for;
-; $1FCD gets HL, a number of frames (Donkey Kong 2, 4, 8, $28, $50; Carnival $B4), and A, 0 or 1;
-; $1FD0 gets A, and Carnival asks it again every 35 to 40 frames after asking for $B4 frames; $1FCA
-; gets A; and $1FD3 is called once in each NMI, with nothing. So: set up, start a timer, test it,
-; free it, and count down. How they keep the timers is ours, in the game's tables: 3 bytes a timer
-; in the first (flags, then the frames left), and in the second the frames of a repeating timer
-; of more than 255 frames, 2 bytes each. Donkey Kong gives the second table 4 bytes only ($709F,
-; before its write queue at $70A3) and asks for two repeating timers, of 7 and 3 frames: so a
-; repeating timer of 255 frames or fewer keeps them in its own slot (its frames left, then its
-; frames). Flags: bit 7 in use, bit 6 repeats, bit 5 done, bit 4 the last slot that was ever in
-; use (the end of the table), bit 3 a short repeating timer, bits 0 to 2 a long one's place in
-; the second table. A timer's number is its place.
+; The timers, in the game's tables, as Coleco's OS7 leaves them (watched with `cvemu-dev compare
+; --watch` on the table: Carnival's at $716E, Frenzy's at $7037, Donkey Kong's at $7067). $1FC7
+; gets the table at HL and a second table at DE, for long repeating timers. A timer is 3 bytes: its
+; flags, then for one of 255 frames or fewer its frames left and its frames, and for a longer one
+; its frames left as a word. Flags: bit 7 done, bit 6 repeats, bit 5 free, bit 4 the last slot of
+; the table so far, bit 3 long, bits 0 to 2 a long repeating timer's word in the second table (a
+; guess: no game of the lab was seen to start one). A timer's number is its place.
 timer_init:
         ld      (timers), hl
         ld      (tdata), de
-        ld      (hl), 0x10              ; one free slot, the last
-        xor     a
-        ld      (tnext), a
+        ld      (hl), 0x30              ; one slot, free and the last
+        ex      de, hl                  ; as Coleco's leaves them
         ret
 
-; Starts a timer of HL frames, repeating when A is not 0. Its number in A.
+; Starts a timer of HL frames, repeating when A is not 0: in the first free slot, or after the
+; last (which is the last no more). A and B its number, HL its slot.
 timer_start:
-        push    bc
         push    de
-        push    hl
         ld      c, a                    ; repeats?
         ex      de, hl                  ; DE = the frames
         ld      hl, (timers)
         ld      b, 0                    ; the number
-1:      bit     7, (hl)
-        jr      z, 2f                   ; a free slot
+1:      bit     5, (hl)
+        jr      nz, 2f                  ; free
         bit     4, (hl)
-        jr      nz, 3f                  ; the last in use: take the one after it
+        jr      nz, 3f                  ; the last: the one after it
         inc     hl
         inc     hl
         inc     hl
@@ -518,53 +509,77 @@ timer_start:
         inc     hl
         inc     hl
         inc     b
-        ld      (hl), 0x10              ; the new last
+        ld      (hl), 0x10
 2:      ld      a, (hl)
         and     0x10                    ; keep "last"
-        or      0x80
-        ld      (hl), a
-        ld      a, c
-        or      a
-        jr      z, 4f
-        set     6, (hl)
+        inc     c
+        dec     c
+        jr      z, 5f
+        or      0x40                    ; repeats
+5:      ld      c, a                    ; the flags so far
         ld      a, d
         or      a
-        jr      nz, 5f
-        set     3, (hl)                 ; short: its frames left and its frames
+        jr      nz, 6f
+        ld      (hl), c                 ; short: its frames left and its frames
         inc     hl
         ld      (hl), e
         inc     hl
         ld      (hl), e
-        jr      6f
-5:      push    hl                      ; long: its frames in the second table
-        ld      a, (tnext)
-        ld      c, a
-        inc     a
-        ld      (tnext), a
-        ld      a, c
+        dec     hl
+        dec     hl
+        jr      8f
+6:      set     3, c                    ; long: the frames left as a word
+        bit     6, c
+        call    nz, long_word           ; and if it repeats, its frames in the second table
+        ld      (hl), c
+        inc     hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        dec     hl
+        dec     hl
+8:      ld      a, b
+        pop     de
+        ret
+
+; For a long repeating timer: the first word of the second table that no other uses, in C's low 3
+; bits, with DE written there.
+long_word:
+        push    hl
+        push    bc
+        ld      c, 0
+1:      ld      hl, (timers)            ; is word C in use?
+2:      ld      a, (hl)
+        and     0x68                    ; not free, repeats, long
+        cp      0x48
+        jr      nz, 3f
+        ld      a, (hl)
         and     0x07
-        or      (hl)
-        ld      (hl), a
+        cp      c
+        jr      nz, 3f
+        inc     c                       ; yes: try the next
+        jr      1b
+3:      bit     4, (hl)
+        jr      nz, 4f
+        inc     hl
+        inc     hl
+        inc     hl
+        jr      2b
+4:      ld      a, c
         ld      hl, (tdata)
-        ld      a, c
-        and     0x07
         add     a, a
         add     a, l
         ld      l, a
-        jr      nc, 7f
+        jr      nc, 5f
         inc     h
-7:      ld      (hl), e
+5:      ld      (hl), e
         inc     hl
         ld      (hl), d
-        pop     hl
-4:      inc     hl
-        ld      (hl), e
-        inc     hl
-        ld      (hl), d
-6:      ld      a, b
-        pop     hl
-        pop     de
+        ld      a, c
         pop     bc
+        or      c
+        ld      c, a
+        pop     hl
         ret
 
 ; The slot of timer A in HL.
@@ -579,43 +594,34 @@ timer_slot:
         pop     de
         ret
 
-; Whether timer A is done: A = 1 and NZ when it is, A = 0 and Z when not (Donkey Kong: JP Z past
-; what it does when the time is up, $8269). A repeating timer then counts again; a timer that does
-; not repeat is free again (guess: Donkey Kong asks for a new one each time it waits, $835E to
-; $8387, and frees few, so its table of 18 would fill otherwise).
+; Whether timer A is done: A = 1 and NZ when it is, A = 0 and Z when not, HL its slot (Donkey Kong:
+; JP Z past what it does when the time is up, $8269). It is done no more; one that does not repeat
+; is free (Carnival's timer of $B4 frames at $716E: $90, done, before, and $30 after).
 timer_test:
-        push    hl
         call    timer_slot
         bit     7, (hl)
         jr      z, 1f
-        bit     5, (hl)
-        jr      z, 1f
-        res     5, (hl)
+        res     7, (hl)
         bit     6, (hl)
-        jr      nz, 2f
-        ld      a, (hl)
-        and     0x10
-        ld      (hl), a
-2:      pop     hl
+        call    z, slot_free
         ld      a, 1
         or      a
         ret
-1:      pop     hl
-        xor     a
+1:      xor     a
         ret
 
-; Frees timer A.
+; Frees timer A: bit 5 set, and the rest as it was (Frenzy's long timer at $7037 goes from $18 to
+; $38, and a repeating one from $40 to $60).
 timer_free:
-        push    hl
         call    timer_slot
-        ld      a, (hl)
-        and     0x10
-        ld      (hl), a
-        pop     hl
+slot_free:
+        set     5, (hl)
         ret
 
-; Counts down each timer in use, once a frame: one that reaches 0 is done, and one that repeats
-; starts again from its frames.
+; Counts down each timer that is not free once a frame, done or not: one that reaches 0 is done,
+; and one that repeats starts again from its frames. A short one that does not repeat goes on below
+; 0 (Carnival's at $7186: $80 $00, then $80 $FF, $80 $FE); a long one stays at 1 when it is done
+; (Carnival's at $7189: $18 $01 $00, then $98 $01 $00).
 timer_tick:
         push    af
         push    bc
@@ -626,31 +632,30 @@ timer_tick:
         or      l
         jr      z, 9f                   ; no table yet
 1:      ld      a, (hl)
-        bit     7, a
-        jr      z, 8f
         bit     5, a
-        jr      z, 7f
-        bit     6, a
-        jr      z, 8f                   ; done, and it does not repeat
-7:      bit     3, a
-        jr      nz, 5f
+        jr      nz, 8f                  ; free
+        push    hl
+        bit     3, (hl)
         inc     hl
-        ld      e, (hl)
+        ld      a, (hl)
+        jr      z, 3f
+        ld      e, a                    ; long
         inc     hl
         ld      d, (hl)
         dec     de
+        ld      a, d
+        or      e
+        jr      z, 11f
         ld      (hl), d
         dec     hl
         ld      (hl), e
-        dec     hl
-        ld      a, d
-        or      e
-        jr      nz, 8f
-        set     5, (hl)
+        jr      7f
+11:     pop     hl
+        set     7, (hl)
         bit     6, (hl)
         jr      z, 8f
-        push    hl                      ; a long repeating timer: its frames again
-        ld      a, (hl)
+        ld      a, (hl)                 ; a long repeating timer: its frames again
+        push    hl
         and     0x07
         add     a, a
         ld      hl, (tdata)
@@ -669,17 +674,19 @@ timer_tick:
         dec     hl
         dec     hl
         jr      8f
-5:      inc     hl                      ; a short one
-        dec     (hl)
-        jr      nz, 6f
+3:      dec     (hl)                    ; short
+        jr      nz, 7f
         inc     hl
         ld      a, (hl)
-        dec     hl
+        pop     hl
+        set     7, (hl)
+        bit     6, (hl)
+        jr      z, 8f
+        inc     hl
         ld      (hl), a
         dec     hl
-        set     5, (hl)
         jr      8f
-6:      dec     hl
+7:      pop     hl
 8:      bit     4, (hl)
         jr      nz, 9f
         inc     hl
