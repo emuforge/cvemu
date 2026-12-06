@@ -2,6 +2,9 @@
 //! reads games (`docs/development.md`).
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "firmware")]
+mod compare;
+
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -30,6 +33,12 @@ usage: cvemu-dev COMMAND GAME [options]
            --calls N first prints the first N entries in the order that they came, and with
            --mem the 16 bytes at HL, DE and IX for each when it was called, and with --watch
            ADDR (hex) those at ADDR at the frame's start
+  compare  only in a build with the `firmware` feature, and with --firmware: runs the game with
+           the dump's OS7, and at each call from the game runs the same call with ours from the
+           same state, and says where they differ: registers, return, RAM, video memory and
+           registers, sound chip. Values that could be OS7's own bytes are never shown. --calls N
+           prints the first N calls that differed (--only ADDR: of that address), and --watch
+           ADDR the 8 bytes of RAM there before each, and after it on each side
 
 forge's tools/builds.py uses run, verify, core and reload to compare two builds.
 
@@ -43,6 +52,9 @@ forge's tools/builds.py uses run, verify, core and reload to compare two builds.
   --state FILE    starts from the app's savestate in FILE (a slot, as the app saved it); the
                   frames count from 1 after it
   --pal           the PAL machine
+  --firmware F    with the `firmware` feature only: runs OS7 from F, a dump of your own console, in
+                  place of ours, to watch it at its boundary (docs/development.md). `run` refuses
+                  it, and so does every measured run
   --patch A=HEX   writes these bytes into a copy of our OS7 at A (hex), to try what a routine
                   has to do: 1FEB=3E01C9 makes $1FEB return A=1. Several, with commas
 
@@ -180,7 +192,12 @@ fn os7(
     mut in_order: usize,
     memory: bool,
     watch: Option<u16>,
+    firmware: bool,
 ) {
+    // With a dump's OS7, its own bytes are never printed.
+    let byte = |at: u16, value: u8| {
+        if firmware && at < 0x2000 { "..".to_string() } else { format!("{value:02X}") }
+    };
     let mut entries: BTreeMap<u16, Calls> = BTreeMap::new();
     let mut reads: BTreeMap<u16, Calls> = BTreeMap::new();
     let mut nmis = 0;
@@ -202,14 +219,19 @@ fn os7(
                     in_order -= 1;
                     println!("frame {frame:>4} {from:04X} -> {:04X} {}", cpu.pc, registers(cpu));
                     if let Some(peek) = &peek {
-                        for (name, bytes) in ["HL", "DE", "IX"].iter().zip(at_call) {
-                            let bytes: Vec<String> =
-                                bytes.iter().map(|b| format!("{b:02X}")).collect();
+                        let bases = [cpu.hl, cpu.de, cpu.ix];
+                        for ((name, bytes), base) in
+                            ["HL", "DE", "IX"].iter().zip(at_call).zip(bases)
+                        {
+                            let bytes: Vec<String> = (0u16..)
+                                .zip(bytes)
+                                .map(|(i, b)| byte(base.wrapping_add(i), b))
+                                .collect();
                             println!("    ({name}) {}", bytes.join(" "));
                         }
                         if let Some(at) = watch {
                             let bytes: Vec<String> = (0..16)
-                                .map(|i| format!("{:02X}", peek(at.wrapping_add(i))))
+                                .map(|i| byte(at.wrapping_add(i), peek(at.wrapping_add(i))))
                                 .collect();
                             println!("    (at, frame start) {}", bytes.join(" "));
                         }
@@ -341,6 +363,36 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
+    let firmware = value("--firmware");
+    #[cfg(not(feature = "firmware"))]
+    if firmware.is_some() {
+        eprintln!("--firmware needs a build with the `firmware` feature (docs/development.md)");
+        return ExitCode::from(2);
+    }
+    #[cfg(feature = "firmware")]
+    if let Some(path) = firmware {
+        let dump = match std::fs::read(path) {
+            Ok(dump) => dump,
+            Err(why) => {
+                eprintln!("--firmware {path}: {why}");
+                return ExitCode::from(1);
+            }
+        };
+        let Ok(os7) = <[u8; 0x2000]>::try_from(dump.as_slice()) else {
+            eprintln!("--firmware {path}: OS7 is 8192 bytes, and this is {}", dump.len());
+            return ExitCode::from(1);
+        };
+        let id = files::game_id(&os7);
+        match compare::KNOWN.iter().find(|(hash, _)| *hash == id) {
+            Some((_, name)) => eprintln!("firmware: {name}"),
+            None => eprintln!("firmware: SHA-1 {id} is no dump that this knows; going on"),
+        }
+        console.set_os7(Box::leak(Box::new(os7)));
+    }
+    if firmware.is_some() && (value("--patch").is_some() || command == "run") {
+        eprintln!("--firmware is for watching: not with --patch, and no run is measured with it");
+        return ExitCode::from(2);
+    }
     if let Some(patches) = value("--patch") {
         let mut os7 = cvemu_core::os7::OS7;
         for patch in patches.split(',') {
@@ -452,7 +504,28 @@ fn main() -> ExitCode {
         "os7" => {
             let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
             let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
-            os7(&mut console, frames, &input, calls, has("--mem") || watch.is_some(), watch);
+            let memory = has("--mem") || watch.is_some();
+            os7(&mut console, frames, &input, calls, memory, watch, firmware.is_some());
+            return ExitCode::SUCCESS;
+        }
+        #[cfg(feature = "firmware")]
+        "compare" => {
+            if firmware.is_none() {
+                eprintln!("compare needs --firmware");
+                return ExitCode::from(2);
+            }
+            let calls = value("--calls").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let only = value("--only").and_then(|v| u16::from_str_radix(v, 16).ok());
+            let watch = value("--watch").and_then(|v| u16::from_str_radix(v, 16).ok());
+            compare::compare(
+                &mut console,
+                &cvemu_core::os7::OS7,
+                frames,
+                &input,
+                calls,
+                only,
+                watch,
+            );
             return ExitCode::SUCCESS;
         }
         "regs" => {

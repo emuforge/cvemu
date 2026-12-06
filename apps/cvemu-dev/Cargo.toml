@@ -12,6 +12,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For developers only, off by default and in no build that is published: `--firmware` runs a dump
+# of the developer's own console's OS7 in place of ours, and `compare` watches it at its boundary
+# (docs/development.md, "Watching the original"; the harness's guides/firmware.md).
+firmware = []
+
 [dependencies]
 # For reading a game from a file or a .zip. The same commit as the app's.
 forge-app = { git = "https://github.com/emuforge/forge", rev = "7987d1961f9f9fbc0db737716ab1463b63f237a6" }

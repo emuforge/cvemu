@@ -17,6 +17,7 @@ pub mod controller;
 pub mod lab;
 pub mod os7;
 
+pub use forge_sn76489::Registers as PsgRegisters;
 use forge_sn76489::{DIVIDER, Kind, Psg};
 use forge_state::{StateIo, Stateful};
 use forge_tms9918::{LINE, Picture, Vdp};
@@ -131,14 +132,7 @@ impl Console {
             if to == 0x66 && from != 0x65 {
                 seen(Trace::Nmi { from });
             }
-            let passed_on = to == 0x66 || (to <= 0x38 && to.is_multiple_of(8) && to != 0);
-            // A return into OS7, as from an NMI that came while OS7 ran, is no entry: RET, RET cc,
-            // RETI and RETN (Zilog's manual).
-            let op = self.bus.memory(from);
-            let returned = op == 0xC9
-                || op & 0xC7 == 0xC0
-                || (op == 0xED && matches!(self.bus.memory(from.wrapping_add(1)) & 0xC7, 0x45));
-            if from >= 0x2000 && to < 0x2000 && !passed_on && !returned {
+            if self.entered_os7(from) {
                 // Read without choosing a bank.
                 let stack = [0, 1, 2, 3].map(|at| self.bus.memory(self.cpu.sp.wrapping_add(at)));
                 let near = |at: u16| {
@@ -161,6 +155,84 @@ impl Console {
         let now = self.cpu.cycles();
         self.bus.vdp.run_to(now * VDP_CLOCKS);
         self.bus.psg.run_to(now);
+    }
+
+    /// **For developers:** whether the instruction at `from`, which just ran, went into OS7 from
+    /// the cartridge: an instruction outside $0000 to $1FFF followed by one inside it, other than
+    /// a return and the restarts and interrupts that OS7 passes on to the cartridge ($0008 to
+    /// $0038 in steps of 8, and $0066).
+    #[must_use]
+    pub fn entered_os7(&self, from: u16) -> bool {
+        let to = self.cpu.pc;
+        let passed_on = to == 0x66 || (to <= 0x38 && to.is_multiple_of(8) && to != 0);
+        // A return into OS7, as from an NMI that came while OS7 ran, is no entry: RET, RET cc,
+        // RETI and RETN (Zilog's manual).
+        let op = self.bus.memory(from);
+        let returned = op == 0xC9
+            || op & 0xC7 == 0xC0
+            || (op == 0xED && matches!(self.bus.memory(from.wrapping_add(1)) & 0xC7, 0x45));
+        from >= 0x2000 && to < 0x2000 && !passed_on && !returned
+    }
+
+    /// **For developers:** starts a frame that a tool then runs one instruction at a time with
+    /// [`Console::step`], up to the cycle that this gives, and ends with [`Console::end_frame`].
+    /// The three give the same frame as [`Console::run_frame`].
+    pub fn begin_frame(&mut self, held: [u32; 2]) -> u64 {
+        self.bus.psg.clear();
+        self.bus.controllers.set(held);
+        self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS)
+    }
+
+    /// **For developers:** one instruction, or an interrupt's entry ([`Console::begin_frame`]).
+    pub fn step(&mut self) {
+        self.cpu.step(&mut self.bus);
+    }
+
+    /// **For developers:** catches the chips up after [`Console::step`]s.
+    pub fn end_frame(&mut self) {
+        let now = self.cpu.cycles();
+        self.bus.vdp.run_to(now * VDP_CLOCKS);
+        self.bus.psg.run_to(now);
+    }
+
+    /// **For developers:** the Z80's registers.
+    #[must_use]
+    pub fn cpu(&self) -> &Cpu {
+        &self.cpu
+    }
+
+    /// **For developers:** the Z80's registers, to change. A tool that compares runs puts one
+    /// run's values into another.
+    pub fn cpu_mut(&mut self) -> &mut Cpu {
+        &mut self.cpu
+    }
+
+    /// **For developers:** the console's 1 KB of RAM, to change.
+    pub fn ram_mut(&mut self) -> &mut [u8] {
+        &mut self.bus.ram
+    }
+
+    /// **For developers:** the VDP's 16 KB of video memory.
+    #[must_use]
+    pub fn vram(&self) -> &[u8] {
+        self.bus.vdp.vram()
+    }
+
+    /// **For developers:** the sound chip's registers, as programs wrote them.
+    #[must_use]
+    pub fn psg_registers(&self) -> PsgRegisters {
+        self.bus.psg.registers()
+    }
+
+    /// **For developers:** from now on, notes each address in $0000 to $1FFF that is read as
+    /// data, and not fetched as code, until [`Console::take_os7_reads`].
+    pub fn note_os7_reads(&mut self) {
+        self.bus.os7_reads = Some(Vec::new());
+    }
+
+    /// **For developers:** what was noted since [`Console::note_os7_reads`], which stops noting.
+    pub fn take_os7_reads(&mut self) -> Vec<u16> {
+        self.bus.os7_reads.take().unwrap_or_default()
     }
 
     /// **For developers:** the VDP's 8 registers.

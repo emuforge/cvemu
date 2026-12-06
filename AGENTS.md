@@ -96,10 +96,16 @@ There is no base. **Every agent that works on it gets these limits in its task, 
   outside: what they call, read and write, and pictures and videos of them on a ColecoVision.
 - **Not used, not opened:** the source of any other emulator of the ColecoVision, SG-1000, Master
   System or MSX, or of any Z80, TMS9918 or SN76489 core inside one, in any language or form (HDL
-  too), whatever its license. Its README, license and file names may be read. Coleco's ROM (OS7)
-  and any listing or disassembly of it, Coleco's programmer's guide and technical manuals, and
-  documents that rest on them (every document of OS7's calls that was found does). A file named
-  "[BIOS]" in a person's game folder is never opened, and a scan of the folder leaves it out.
+  too), whatever its license. Its README, license and file names may be read. Any listing or
+  disassembly of Coleco's ROM (OS7), and its bytes, Coleco's programmer's guide and technical
+  manuals, and documents that rest on them (every document of OS7's calls that was found does). A
+  file named "[BIOS]" in a person's game folder is never opened, and a scan of the folder leaves it
+  out.
+- **Coleco's OS7 can be watched, never read** (the harness's `guides/firmware.md`): run from a dump
+  of the developer's own console with `cvemu-dev compare` (the `firmware` feature), which compares
+  each call with ours at the boundary and never shows OS7's own bytes
+  ([development](docs/development.md#watching-the-original)). Nothing else opens the dump: no
+  `--mem` of its addresses, no pictures of its title screen in anything published, no trace inside it.
 - **OS7 is ours** (`crates/cvemu-core/src/os7/`, `docs/hw/os7.md`): written from what games do.
   What an agent knows of OS7 from its training is only a guess, which a game has to show before it
   stays; the comment says which game. A game's own copy of Coleco's code is not disassembled:

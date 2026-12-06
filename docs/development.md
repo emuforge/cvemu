@@ -50,6 +50,42 @@ cvemu has its own OS7 (the console's program), written from what games do
    the earlier OS7 over those with the new one.
 6. **Commit** each finding on its own, with `docs/hw/os7.md` up to date.
 
+## Watching the original
+
+With a dump of **your own** console's OS7, Coleco's program can run in place of ours and be watched
+where it meets the game ([the harness's rules](https://github.com/emuforge/harness/blob/main/guides/firmware.md)).
+It is a developer's tool only: the `firmware` feature of `cvemu-dev`, off by default, and in no build
+that is published. No result comes from it, and `run` refuses it.
+
+```
+cargo build --release -p cvemu-dev --features firmware
+cvemu-dev compare GAME.zip --firmware OS7.ROM --frames 2400 --plays
+cvemu-dev compare GAME.zip --firmware OS7.ROM --frames 2400 --plays --calls 2000 --only 1FFD --watch 73C8
+```
+
+It says whether it knows the dump (by its SHA-1). Coleco's OS7 runs the game. At each call from the
+game into OS7, the console is copied, and the copy runs the same call with ours, from the same state. So
+each of our routines is tested in the original's own setting, one call at a time. For each address that
+the game calls, it says how many calls were the same, how many differed in more than registers, the
+cycles each side took, and the first call that differed: the registers it was given, and where the
+registers, the return, the RAM, the video memory and registers, and the sound chip differ.
+
+**What matters to the game** is told by following it: for the first three calls of each address that
+differ, Coleco's state after the call gets our registers, and then our RAM too, and both run on for 60
+frames with the time the same. "The same" there means that the difference does not change the game.
+
+**What it never shows:** no instruction inside OS7 is logged. A value that the call could have taken
+from OS7's own bytes (equal to one that it read of $0000-$1FFF as data) shows as `rom`, and then only
+whether each side wrote there is compared. A call that read 64 or more of its own bytes copies its
+content, and is told only as where and how much. The stack below the game's is not compared. Values
+that OS7 changed after reading them, or kept in RAM from an earlier call, are not recognised: keep that
+in mind before taking a value over.
+
+For the whole library, run it on each game of `apps/cvemu-lab/games.tsv` (16 at a time) and sum up by
+address; the routines in which ours changes how most games go on come first. A finding becomes a change
+to `os7.s` with the record that the harness asks for: what was watched, the command, how many calls
+agree, and what is still a guess (`$1FFD` is the first).
+
 A game that calls an address inside OS7, and not its table at $1F61, mostly wants a routine that
 the table has: compare the registers that it passes and what it does next with the table's
 entries, and put a door there (`os7.s`, `os7::DOORS`). A routine keeps what it works with in
