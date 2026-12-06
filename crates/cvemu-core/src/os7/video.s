@@ -263,6 +263,15 @@ transform:
         pop     hl
         pop     de
         pop     bc
+        ex      de, hl                  ; DE past the items, BC 0, A the table, HL as it was,
+        add     hl, bc                  ; and F with Z and P/V as Coleco's leaves it (cvemu-dev
+        ex      de, hl                  ; compare --only 1F6A). BC's Quest for Tires II mirrors
+        push    af                      ; 2 items at a time in a loop ($9D47) that ends when E,
+        ex      (sp), hl                ; which only this moves, reaches $70 (given DE back as it
+        ld      l, 0x44                 ; was, it never ended), and moves HL on by 4 itself
+        ex      (sp), hl
+        pop     af
+        ld      bc, 0
         ret
 
 ; NZ when the frame's table is the patterns in graphics mode II, which has them in each third.
@@ -283,7 +292,7 @@ flip_item:
         push    hl
         push    af
         call    read_item
-        ld      hl, (0x8006)
+        call    work_item
         ld      a, (ix+0)
         or      a
         jr      z, 10f
@@ -352,20 +361,42 @@ copy_item:
         pop     bc
         ret
 
+; HL = the 8 bytes of the game's work buffer (its address at $8006) where an item is turned: from
+; its 9th byte, the item as it was being in the first 8. Coleco's OS7 writes both in $1F6A
+; (BC's Quest for Tires II: $7127 to $7136, its buffer at $7127).
+work_item:
+        ld      hl, (0x8006)
+        push    de
+        ld      de, 8
+        add     hl, de
+        pop     de
+        ret
+
 ; Item DE of 8 bytes of table A into the work buffer (A kept).
 read_item:
         push    af
         call    item_address
-        ld      hl, (0x8006)
+        ld      hl, (0x8006)            ; into the first 8 bytes, and again into the next 8,
+        push    hl                      ; where it is turned
         ld      bc, 8
         call    read_vram
+        pop     hl
+        push    de
+        ld      d, h
+        ld      e, l
+        ld      bc, 8
+        ex      de, hl
+        add     hl, bc
+        ex      de, hl
+        ldir
+        pop     de
         pop     af
         ret
 
 ; The work buffer into item DE of table A.
 write_item:
         call    item_address
-        ld      hl, (0x8006)
+        call    work_item
         ld      bc, 8
         jp      write_vram
 
