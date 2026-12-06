@@ -23,6 +23,8 @@ usage: cvemu-dev COMMAND GAME [options]
   shot     pictures after the frames --at (with commas), to --out-N.ppm
   wav      the sound of the frames, to the WAV file --out
   regs     the VDP's registers after each frame that they changed in
+  vram     the video memory after the frames, 16 KB, to the file --out (with --firmware, it
+           holds what Coleco's OS7 wrote: it stays on your machine)
   verify   hashes of each frame's memory, picture, sound and state, 8 bytes each, to --out
   core     a hash of each frame's memory and state, 8 bytes, to --out
   reload   fails unless the game goes on the same after states are loaded in the middle
@@ -525,6 +527,20 @@ fn main() -> ExitCode {
             let mut machine = compare::Colecovision { console, ours: &cvemu_core::os7::OS7 };
             let report = forge_firmware::compare(&mut machine, &|frame| input(frame), &options);
             print!("{}", report.text());
+            return ExitCode::SUCCESS;
+        }
+        "vram" => {
+            let Some(out) = value("--out") else {
+                eprintln!("--out is needed");
+                return ExitCode::from(2);
+            };
+            for frame in 1..=frames {
+                step(&mut console, frame);
+            }
+            if let Err(why) = std::fs::write(out, console.vram()) {
+                eprintln!("{why}");
+                return ExitCode::from(1);
+            }
             return ExitCode::SUCCESS;
         }
         "regs" => {

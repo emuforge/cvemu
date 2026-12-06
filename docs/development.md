@@ -89,7 +89,16 @@ the routines, those in which ours changes how most games go on first (keep OUT o
 python3 FORGE/tools/builds.py cases /tmp/cases.json --games GAMES --end .zip -- --frames 2400 --plays
 python3 FORGE/tools/firmware.py run target/release/cvemu-dev /tmp/cases.json /tmp/fw --firmware OS7.ROM --jobs 16
 python3 FORGE/tools/firmware.py rank /tmp/fw --before /tmp/fw-before
-``` A finding becomes a change
+```
+
+What a call leaves behind can also be seen over a whole run: `cvemu-dev regs` and `cvemu-dev vram`
+(video memory after the frames, to `--out`) take `--firmware` too, so the VDP's registers and which
+parts of video memory hold something can be put beside ours at the same moment of a game. Venture's
+stripes were found so: Coleco's option screen leaves graphics mode I and its patterns at $0000,
+where ours left colours. A dump made with `--firmware` holds what Coleco's OS7 wrote, its font
+too: it stays on your machine, and only what was found about it goes into the record.
+
+A finding becomes a change
 to `os7.s` with the record that the harness asks for: what was watched, the command, how many calls
 agree, and what is still a guess (`$1FFD` in `os7.s` is an example).
 
