@@ -15,7 +15,7 @@ workspace = true
 
 [dependencies]
 # For reading a game from a file or a .zip. The same commit as the app's.
-forge-app = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
+forge-app = { git = "https://github.com/emuforge/forge", rev = "42a17923443732be0a3274acc9b04e621eda21a6" }
 # The whole lab of a stepped console.
-forge-sweep = { git = "https://github.com/emuforge/forge", rev = "f58e6aace2ea47f24349aca62d00170311d399b4" }
+forge-sweep = { git = "https://github.com/emuforge/forge", rev = "42a17923443732be0a3274acc9b04e621eda21a6" }
 cvemu-core = { path = "../../crates/cvemu-core" }
