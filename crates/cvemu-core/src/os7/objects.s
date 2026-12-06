@@ -327,33 +327,38 @@ put_semi:
         inc     hl
         ld      d, (hl)
         ex      de, hl
+        push    ix                      ; what it keeps is on the stack: games' stacks run over
+        ld      ix, -6                  ; OS7's RAM, and the NMI draws too. IX+0 the width, 1
+        add     ix, sp                  ; the rows left, 2 and 3 the next row's names, 4 the
+        ld      sp, ix                  ; first column, 5 the row
         ld      a, (hl)
-        ld      (o_w), a
+        ld      (ix+0), a
         inc     hl
         ld      a, (hl)
-        ld      (o_h), a
+        ld      (ix+1), a
         inc     hl
-        ld      (o_names), hl
+        ld      (ix+2), l
+        ld      (ix+3), h
         ld      l, (iy+1)
         ld      h, (iy+2)
         call    cell
-        ret     c
-        ld      (o_col), a
+        jp      c, 99f
+        ld      (ix+4), a
         ld      l, (iy+3)
         ld      h, (iy+4)
         call    cell
-        ret     c
-        ld      (o_row), a
-1:      ld      a, (o_h)
+        jp      c, 99f
+        ld      (ix+5), a
+1:      ld      a, (ix+1)
         or      a
-        ret     z
-        ld      a, (o_row)
+        jp      z, 99f
+        ld      a, (ix+5)
         cp      24
         jr      nc, 5f                  ; above or below the screen
-        ld      a, (o_col)
+        ld      a, (ix+4)
         ld      c, a                    ; C = the first column
         ld      b, 0                    ; B = the names to skip
-        ld      a, (o_w)
+        ld      a, (ix+0)
         ld      d, a                    ; D = how many
         bit     7, c
         jr      z, 2f
@@ -378,14 +383,15 @@ put_semi:
         sub     e
         ld      d, a
 3:      push    de
-        ld      hl, (o_names)
+        ld      l, (ix+2)
+        ld      h, (ix+3)
         ld      a, l
         add     a, b
         ld      l, a
         jr      nc, 4f
         inc     h
 4:      push    hl                      ; the first name
-        ld      a, (o_row)
+        ld      a, (ix+5)
         ld      l, a
         ld      h, 0
         add     hl, hl
@@ -402,19 +408,26 @@ put_semi:
         pop     bc
         ld      c, b
         ld      b, 0                    ; BC = how many
+        push    ix
         call    write_vram
-5:      ld      hl, (o_names)
-        ld      a, (o_w)
+        pop     ix
+5:      ld      l, (ix+2)
+        ld      h, (ix+3)
+        ld      a, (ix+0)
         add     a, l
         ld      l, a
         jr      nc, 6f
         inc     h
-6:      ld      (o_names), hl
-        ld      hl, o_row
-        inc     (hl)
-        ld      hl, o_h
-        dec     (hl)
-        jr      1b
+6:      ld      (ix+2), l
+        ld      (ix+3), h
+        inc     (ix+5)
+        dec     (ix+1)
+        jp      1b
+99:     ld      hl, 6
+        add     hl, sp
+        ld      sp, hl
+        pop     ix
+        ret
 
 ; The cell of a coordinate in HL (a signed word): A = HL / 8, rounded down. Carry when that is
 ; outside -128 to 127.

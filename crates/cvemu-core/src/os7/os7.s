@@ -31,11 +31,6 @@ qtail   =       0x73CC
 qbase   =       0x73CD
 timers  =       0x73D3                  ; a word: the game's table of timers ($1FC7), where Coleco's keeps it
 tdata   =       0x73D5                  ; a word: the game's second table, for long repeating timers
-o_w     =       0x73DE                  ; put_semi's own (it runs in the NMI too)
-o_h     =       0x73DF
-o_names =       0x73E0
-o_col   =       0x73E2
-o_row   =       0x73E3
 tables  =       0x73F2                  ; 5 words: each VDP table's address, by number
 
         .org    0x0000
@@ -251,108 +246,122 @@ random:
 ; byte games set to $0F, "no key", and read before anything else writes it (19 and 15 games). So
 ; bits 0 to 4 ask for fields 0 to 4 of the five, and field 4 is the keypad. Donkey Kong's option
 ; screen asks for the keypad alone ($90). The other fields are ours to place: 0 the left fire
-; button, 1 the stick, 2 the spinner (no count yet), 3 the right fire button (guess: an order with
-; each half's fire button beside it). A fire button reads $40 while held, the stick its 4 bits
+; button, 1 the stick, 2 the spinner (no count yet), 3 the right fire button: Coleco's OS7 keeps a pair of
+; bytes for each in the same order (below). A fire button reads $40 while held, the stick its 4 bits
 ; (bit 0 up, 1 right, 2 down, 3 left, high while held), and the keypad the key's number: 0 to 9,
-; 10 for * and 11 for #, or $0F (guess: numbers, as games set $0F for none).
+; 10 for * and 11 for #, or $0F for none: what Coleco's OS7 leaves there too (cvemu-dev compare
+; --only 1FEB in Beamrider, Gorf, Spy Hunter and Donkey Kong: no call differs in RAM).
 poll:
         push    bc
         push    de
         push    hl
         push    ix
+        push    iy
+        call    controller_scan         ; both controllers into $73EE to $73F1, as $1F76
         ld      ix, (0x8008)
-        ld      c, 0xFC                 ; controller 1's port, then $FF for controller 2
+        push    ix
+        pop     iy
+        inc     iy
+        inc     iy                      ; controller 1's fields
+        ld      hl, 0x73EE              ; its stick's half; its keypad's is 2 after
+        ld      de, 0x73D7              ; its pairs
         ld      b, 2
-1:      ld      a, (ix+0)
-        bit     7, a
-        jr      z, 8f
-        ld      e, a                    ; what is asked for
-        out     (0xC0), a               ; the joystick's half
-        in      a, (c)
-        cpl
-        ld      d, a
-        bit     0, e
-        jr      z, 2f
+1:      push    bc
+        ld      b, (ix+0)               ; what is asked for
+        bit     7, b
+        jr      z, 7f
+        ld      c, 0                    ; field 0: the stick's half's button
+        ld      a, (hl)
         and     0x40
-        ld      (ix+2), a
-2:      bit     1, e
-        jr      z, 3f
-        ld      a, d
+        bit     0, b
+        call    nz, take
+        inc     c                       ; 1: the stick
+        ld      a, (hl)
         and     0x0F
-        ld      (ix+3), a
-3:      out     (0x80), a               ; the keypad's half
-        in      a, (c)
-        ld      d, a
-        bit     3, e
-        jr      z, 4f
-        cpl
+        bit     1, b
+        call    nz, take
+        inc     hl
+        inc     hl
+        ld      c, 3                    ; 3: the keypad's half's button
+        ld      a, (hl)
         and     0x40
-        ld      (ix+5), a
-4:      bit     4, e
-        jr      z, 8f
-        ld      a, d
+        bit     3, b
+        call    nz, take
+        inc     c                       ; 4: the keypad, its lines as they are pulled
+        ld      a, (hl)
         and     0x0F
-        ld      hl, keypad
-        add     a, l
-        ld      l, a
-        jr      nc, 5f
-        inc     h
-5:      ld      a, (hl)
-        ld      (ix+6), a
-8:      inc     ix                      ; the next controller: its byte, and its fields 5 on
-        ld      a, c
-        add     a, 3
-        ld      c, a
-        djnz    9f
+        bit     4, b
+        call    nz, take
+        dec     hl
+        dec     hl
+7:      pop     bc
+        inc     ix                      ; controller 2: its byte, its fields, its halves, its pairs
+        ld      a, e
+        add     a, 10
+        ld      e, a
+        inc     iy
+        inc     iy
+        inc     iy
+        inc     iy
+        inc     iy
+        inc     hl
+        djnz    1b
+        pop     iy
         pop     ix
         pop     hl
         pop     de
         pop     bc
         ret
-9:      ; Controller 2's fields are 5 bytes after controller 1's, and its byte 1 after: IX + 1 for
-        ; the byte, so the fields at IX + 2 to IX + 6 have to move 4 more.
-        push    ix
-        ld      a, (ix+0)
-        bit     7, a
-        jr      z, 10f
+
+; Field C of the controller whose pairs are at DE and fields at IY reads A now. A field is taken
+; into the map only when it reads the same twice: its pair holds what it read last, and 1 once it
+; was taken. Coleco's OS7 keeps the pairs at $73D7 on, 2 bytes for each field of controller 1 and
+; then of controller 2 (watched: Beamrider presses its fire button at frame 121, and Coleco's
+; leaves $40 $00 at $73D7 and the map as it was, then $40 $01 and $40 in the map at the next call;
+; the stick at $73D9 and the keypad at $73DF the same). The keypad's pair has its lines as they are
+; pulled, 0 for none, and the map the key's number.
+take:
+        push    hl
+        push    de
+        ld      h, a
+        ld      a, c
+        add     a, a
+        add     a, e
         ld      e, a
-        out     (0xC0), a
-        in      a, (c)
-        cpl
-        ld      d, a
-        bit     0, e
-        jr      z, 11f
-        and     0x40
-        ld      (ix+6), a
-11:     bit     1, e
-        jr      z, 12f
-        ld      a, d
-        and     0x0F
-        ld      (ix+7), a
-12:     out     (0x80), a
-        in      a, (c)
-        ld      d, a
-        bit     3, e
-        jr      z, 13f
-        cpl
-        and     0x40
-        ld      (ix+9), a
-13:     bit     4, e
-        jr      z, 10f
-        ld      a, d
-        and     0x0F
+        ld      a, h
+        ex      de, hl                  ; HL = the pair
+        cp      (hl)
+        jr      nz, 2f
+        inc     hl
+        bit     0, (hl)
+        jr      nz, 9f                  ; taken already
+        ld      (hl), 1
+        ld      e, a
+        ld      a, c
+        cp      4
+        jr      nz, 1f
+        ld      a, e                    ; the keypad: the key's number
+        xor     0x0F
         ld      hl, keypad
         add     a, l
         ld      l, a
-        jr      nc, 14f
+        jr      nc, 3f
         inc     h
-14:     ld      a, (hl)
-        ld      (ix+10), a
-10:     pop     ix
-        pop     ix
+3:      ld      e, (hl)
+1:      push    iy
         pop     hl
-        pop     de
-        pop     bc
+        ld      a, c
+        add     a, l
+        ld      l, a
+        jr      nc, 4f
+        inc     h
+4:      ld      (hl), e
+        jr      9f
+2:      ld      (hl), a                 ; changed: wait for the next call
+        inc     hl
+        ld      (hl), 0
+9:      pop     de
+        pop     hl
         ret
 
 ; The keypad's number for each code that the port reads (cvemu-core's controller::KEYPAD says
