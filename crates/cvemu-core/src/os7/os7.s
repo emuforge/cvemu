@@ -1006,9 +1006,9 @@ write_vram:
 ; Strike It! reads 8 bytes of a pattern from $0180 into $7164 with $1D3E and writes them to $0480
 ; with $1D01; Tank Wars copies $0310 bytes to $0300; five games in all.
         .org    0x1D01, 0xC9
-        jp      write_vram
+        jp      vram_out
         .org    0x1D3E, 0xC9
-        jp      read_vram
+        jp      vram_in
 
 ; $1D43 and $1D47: the VDP's two ports, as bytes that games read and then use with OUT (C) and
 ; IN (C): Subroc ($83C2) writes L and then $40 + H to the port at $1D43, an address in video
@@ -1090,8 +1090,8 @@ write_vram:
         jp      turn_off_sound  ; $1FD6
         jp      write_register  ; $1FD9
         jp      read_status     ; $1FDC
-        jp      write_vram      ; $1FDF
-        jp      read_vram       ; $1FE2
+        jp      vram_out        ; $1FDF
+        jp      vram_in         ; $1FE2
         jp      init_writer     ; $1FE5
         jp      writer          ; $1FE8
         jp      poll            ; $1FEB

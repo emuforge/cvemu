@@ -149,7 +149,31 @@ mode_1:
 ; Video memory.
 ; ---------------------------------------------------------------------------------------------
 
-; $1FE2: reads BC bytes from video memory at DE into HL, as $1FDF writes them (82 games call it).
+; How many bytes Coleco's OS7 moves for a count of BC: C, and B - 1 pages of 256 more when B and C
+; are both not 0 (watched: James Bond 007 reads BC = $0260 bytes into $70DF at frame 1152, and
+; Coleco's leaves HL at $723F, $160 on, and its RAM after that as it was; with all $260, its RAM
+; up to $733F took video memory and it lost a life at once). BC with C = 0 is B pages.
+os7_count:
+        ld      a, b
+        or      a
+        ret     z
+        ld      a, c
+        or      a
+        ret     z
+        dec     b
+        ret
+
+; $1FDF and $1FE2 (and their doors $1D01 and $1D3E): BC bytes from HL to video memory at DE, and
+; back (82 games call $1FE2), counted as Coleco's counts them. The same in Q*bert ($0280 bytes:
+; HL ends $180 on), Moonsweeper ($09F8: $8F8) and Super Cobra ($0380: $280).
+vram_out:
+        call    os7_count
+        jp      write_vram
+vram_in:
+        call    os7_count
+        jp      read_vram
+
+; Reads BC bytes from video memory at DE into HL, as write_vram writes them.
 read_vram:
         ld      a, e
         out     (0xBF), a

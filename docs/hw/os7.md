@@ -73,7 +73,7 @@ The table of entries is at $1F61 to $1FFD, 3 bytes each; an entry not written ye
 | $158B-$15A2 | © ($1D), and ™ over two cells ($1E $1F) | 60 cartridges' own text has $1D before a year and $1E $1F after a title; Sewer Sam, Aquattack, Flipper Slipper, Sector Alpha and Super Cross Force copy them from $158B |
 | $15A3-$18A2 | our font, ASCII $20-$7F, 8 bytes each; the small letters stand on row 5, with g, j, p, q and y below it | games copy digits from $1623, "A" from $16AB, space from $15A3; Activision Decathlon copies characters $23 to $79 back from video memory over its own variables, and runs only when row 6 of "w" and "x" is empty |
 | $1FD9 | write C to VDP register B | values that fit each register |
-| $1FDF, $1FE2 | copy BC bytes from HL to video memory at DE, and back | table addresses and lengths |
+| $1FDF, $1FE2 | copy BC bytes from HL to video memory at DE, and back, counted as Coleco's counts them: C, and B - 1 pages of 256 more when B and C are both not 0 (BC with C = 0 is B pages) | table addresses and lengths. **Watched**: Coleco's leaves HL $160 on after BC = $0260 (James Bond 007), $180 after $0280 (Q*bert), $8F8 after $09F8 (Moonsweeper), $280 after $0380 (Super Cobra), and the RAM after that as it was. James Bond lost a life at once and Q*bert stopped while ours moved all of BC; Popeye reads the font back with $02E0 into $715E, which with all of it ran over its stack, and now plays |
 | $1F82 | fill DE bytes of video memory from HL with A | HL=0, DE=$4000, A=0 first in 111 games |
 | $1FB8 | set where VDP table A is (0 sprite attributes, 1 sprite patterns, 2 names, 3 patterns, 4 colours) to HL | each number's addresses step as that table's do; Donkey Kong's $1F8B gives 0 to 4 with $1C00, $3800, $1800 ... |
 | $1FBE, $1FBB | copy IY items of table A from number DE on, from HL, and back | Antarctic Adventure, Donkey Kong; items 4, 8, 1, 8 bytes, colours 8 in mode II |
@@ -262,11 +262,6 @@ buffer ends at $701F and its controller map starts at $702B, as do five others')
 
 ## Known differences
 
-- **Popeye** reads $2E0 bytes of the font back from video memory into RAM at $715E ($8389),
-  which runs past $73FF into the start of RAM and over its own stack, return addresses included.
-  With Coleco's OS7 it goes on as if nothing happened; with ours it returns into the bytes of our
-  font and starts again every 42 frames. What those bytes are in Coleco's font is not looked for:
-  it is Coleco's content. It stays a difference until a game shows another way through.
 - **BC's Quest for Tires II** plays, and some of its cliff shows letters of our font where Coleco's
   shows the cliff: characters from $34 to $53 and from $68 differ, which the mirroring loop
   above reads and writes. What else it needs back from $1F6A is not known.

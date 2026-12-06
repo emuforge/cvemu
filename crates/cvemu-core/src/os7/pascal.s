@@ -227,7 +227,7 @@ p_write_vram:
         ld      hl, (param)
         ld      de, (param+2)
         ld      bc, (param+4)
-        jp      write_vram
+        jp      vram_out
 
 ; $1FAC (args_vram above).
 p_read_vram:
@@ -236,4 +236,4 @@ p_read_vram:
         ld      hl, (param)
         ld      de, (param+2)
         ld      bc, (param+4)
-        jp      read_vram
+        jp      vram_in
