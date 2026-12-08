@@ -120,6 +120,7 @@ pub static EMULATOR: Emulator = Emulator {
     commit: option_env!("EMUFORGE_BUILD_COMMIT"),
     files: &["col", "rom", "bin", "zip"],
     buttons: &BUTTONS,
+    own_screen: false,
     settings: &SETTINGS,
     help: "\
 Keys: arrows or W A S D, Z (left fire), X (right fire)
