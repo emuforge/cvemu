@@ -111,6 +111,7 @@ static SETTINGS: [Setting; 1] = [Setting {
     at_reset: true,
     on_controls: false,
     excludes: "",
+    per_game: false,
 }];
 
 /// What forge-app runs.
@@ -118,7 +119,7 @@ pub static EMULATOR: Emulator = Emulator {
     name: "cvemu",
     version: env!("CARGO_PKG_VERSION"),
     commit: option_env!("EMUFORGE_BUILD_COMMIT"),
-    files: &["col", "rom", "bin", "zip"],
+    files: &["col", "rom", "bin"],
     buttons: &BUTTONS,
     own_screen: false,
     settings: &SETTINGS,
