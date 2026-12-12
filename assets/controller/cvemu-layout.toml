@@ -1,0 +1,208 @@
+version = 1
+emulator = "cvemu"
+viewbox = [400, 260]
+
+[[control]]
+id = "up"
+label = "Up"
+group = "dpad"
+shape = "dpad_arm"
+x = 0.500
+y = 0.123
+r = 0.026
+analog = false
+
+[[control]]
+id = "down"
+label = "Down"
+group = "dpad"
+shape = "dpad_arm"
+x = 0.500
+y = 0.338
+r = 0.026
+analog = false
+
+[[control]]
+id = "left"
+label = "Left"
+group = "dpad"
+shape = "dpad_arm"
+x = 0.430
+y = 0.231
+r = 0.026
+analog = false
+
+[[control]]
+id = "right"
+label = "Right"
+group = "dpad"
+shape = "dpad_arm"
+x = 0.570
+y = 0.231
+r = 0.026
+analog = false
+
+[[control]]
+id = "left_fire"
+label = "Left Fire"
+group = "shoulder"
+shape = "pill"
+x = 0.323
+y = 0.338
+w = 0.055
+h = 0.185
+analog = false
+
+[[control]]
+id = "right_fire"
+label = "Right Fire"
+group = "shoulder"
+shape = "pill"
+x = 0.678
+y = 0.338
+w = 0.055
+h = 0.185
+analog = false
+
+[[control]]
+id = "1"
+label = "1"
+group = "face"
+shape = "rect"
+x = 0.428
+y = 0.508
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "2"
+label = "2"
+group = "face"
+shape = "rect"
+x = 0.500
+y = 0.508
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "3"
+label = "3"
+group = "face"
+shape = "rect"
+x = 0.573
+y = 0.508
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "4"
+label = "4"
+group = "face"
+shape = "rect"
+x = 0.428
+y = 0.615
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "5"
+label = "5"
+group = "face"
+shape = "rect"
+x = 0.500
+y = 0.615
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "6"
+label = "6"
+group = "face"
+shape = "rect"
+x = 0.573
+y = 0.615
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "7"
+label = "7"
+group = "face"
+shape = "rect"
+x = 0.428
+y = 0.723
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "8"
+label = "8"
+group = "face"
+shape = "rect"
+x = 0.500
+y = 0.723
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "9"
+label = "9"
+group = "face"
+shape = "rect"
+x = 0.573
+y = 0.723
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "star"
+label = "*"
+group = "center"
+shape = "rect"
+x = 0.428
+y = 0.831
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "0"
+label = "0"
+group = "face"
+shape = "rect"
+x = 0.500
+y = 0.831
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "hash"
+label = "#"
+group = "center"
+shape = "rect"
+x = 0.573
+y = 0.831
+w = 0.055
+h = 0.085
+analog = false
+
+[[control]]
+id = "keypad"
+label = "Keypad"
+group = "center"
+shape = "rect"
+x = 0.840
+y = 0.673
+w = 0.140
+h = 0.208
+analog = false
