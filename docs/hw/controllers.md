@@ -1,55 +1,71 @@
 # Controllers
 
-Each hand controller has a joystick, a fire button on each side, and a keypad of 12 keys: 0 to 9, `*`
-and `#`. Some games use the keypad to choose the game and level, and some during play. The console has
-no Start or pause button.
+Implemented in `crates/cvemu-core/src/controller.rs`. Each ColecoVision hand controller has an
+8-way joystick, left and right fire buttons, and a 12-key telephone-style keypad (`0`..`9`, `*`,
+`#`). The console has no dedicated Start or Pause button; most games start with keypad key `1`
+(or `1`..`8` to choose skill level and player count).
 
-## Two halves, one port
+## Port wiring: two halves on one port
 
-The console reads each controller through one port ($FC the first, $FF the second), and a write
-chooses which half of both answers: one to $C0 the joystick with the left fire button, one to $80 the
-keypad with the right fire button. Each line is pulled low while its button is held. **Jay Tilton,
-"ColecoVision Controller Port" (1998):** pins 1 to 4 are north, south, west and east in one half and the
-keypad's lines in the other, and pin 6 the fire button of each half.
+Each controller is read through one I/O port (`$FC` for Player 1, `$FF` for Player 2, decoded from
+`$E0..$FF` via `A1`), while an output write selects which half of **both** controllers is active:
+
+| Output port | Selected half | Lines read on `$FC` (P1) / `$FF` (P2) |
+|---|---|---|
+| Write `$C0..$DF` (`$C0`) | Joystick half | 4 joystick directions + left fire button |
+| Write `$80..$9F` (`$80`) | Keypad half | 4-bit encoded keypad code + right fire button |
+
+All active switches pull their input line low (`0` = pressed, `1` = released):
 
 | Bit | Joystick half | Keypad half |
 |---|---|---|
-| 0 | up | the keypad's code, bits 0 to 3 |
-| 1 | right | |
-| 2 | down | |
-| 3 | left | |
-| 4, 5 | 1 (guess) | 1 (guess) |
-| 6 | the left fire button | the right fire button |
-| 7 | 0 | 0 |
+| 0 | Up (guess vs bit 2) | Keypad code bit 0 |
+| 1 | Right | Keypad code bit 1 |
+| 2 | Down (guess vs bit 0) | Keypad code bit 2 |
+| 3 | Left | Keypad code bit 3 |
+| 4, 5 | `1` (guess) | `1` (guess) |
+| 6 | Left fire button (`0` = pressed) | Right fire button (`0` = pressed) |
+| 7 | `0` | `0` |
 
-**Which pin is which bit** is not in what was read. Atari's Galaxian, which reads the port itself, moves
-right with bit 1 low and left with bit 3 low, so east is bit 1 and west bit 3. That up is bit 0 and down
-bit 2, and not the other way round, is a guess. **Bit 7 reads 0:** Sewer Sam ANDs four reads together and
-compares them with $7F when nothing is held.
+## Keypad 4-bit encoding
 
-## The keypad's codes
+No key pressed reads `$F`. Pressing multiple keys simultaneously pulls the union of their diode
+lines low (bitwise AND):
 
-They are from games. Tilton's table gave codes with bits 0 and 1, and 2 and 3, the other way round from
-what games compare them with: Montezuma's Revenge asks for level 1, 2 or 3, and Chuck Norris -
-Superkicks takes 2 for one player and 8 for two; Video Hustler, which reads the port itself, compares it
-with $D, $7 and $9 for 1, 2 and `*`. With the same swap, Tilton's other keys give the rest:
-
-| Key | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | `*` | `#` |
+| Key | `0` | `1` | `2` | `3` | `4` | `5` | `6` | `7` | `8` | `9` | `*` | `#` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Code | $A | $D | $7 | $C | $2 | $3 | $E | $5 | $1 | $B | $9 | $6 |
+| 4-bit code | `$A` | `$D` | `$7` | `$C` | `$2` | `$3` | `$E` | `$5` | `$1` | `$B` | `$9` | `$6` |
 
-No key held reads $F. Keys held together pull all of their lines low: 1 and 2 together read as 7, as
-Tilton says.
+## Step-by-step walkthrough: reading a controller frame
 
-## In the app
+1. A game (or OS7's poller `$1F76`) executes `OUT ($C0),A` to switch both controller multiplexers
+   to `Half::Joystick`, then executes `IN A,($FC)` for Player 1 and `IN A,($FF)` for Player 2 to
+   read directions (bits `3..0`) and left fire (bit `6`).
+2. It then executes `OUT ($80),A` to switch both multiplexers to `Half::Keypad`, and reads `$FC`
+   and `$FF` again for the 4-bit keypad nibble (bits `3..0`) and right fire (bit `6`).
+3. OS7 decodes the 4-bit nibble back to a logical key index (`0`..`9`, `*`, `#`) and updates the
+   debounced controller state table in RAM.
 
-The joystick is on the arrows, W A S D, a gamepad's D-pad and its left stick. Left fire is Z and a
-gamepad's bottom button, right fire X and its right button. The keypad is on the number keys, `*` on `-`
-and the number pad's `.`, and `#` on `=` and the number pad's Enter; on a gamepad, 1 to 7 and 0 are its
-other buttons, `*` select and `#` start. Every one can be mapped again in the menu.
+## In the app and lab
 
-The lab presses key 1 for Start, as nearly every game takes 1 as its first choice (one player, the
-easiest game), button 1 as the left fire button and button 2 as the right one.
+- **Standalone (`apps/cvemu`):** Keyboard uses arrows or `W A S D` for joystick, `Z`/`X` for
+  left/right fire, top-row/numpad digits for `0`..`9`, `-`/Numpad `.` for `*`, and `=`/Numpad
+  `Enter` for `#`. Gamepads bind joystick, both fire buttons, common keys (`1`..`4`, `6`, `7`,
+  `0`, `*`, `#`), and an `L2`-held translucent 3x4 on-screen keypad overlay for both players
+  ([Using cvemu](../using.md#controls)).
+- **Lab (`apps/cvemu-lab`):** Maps `start` to keypad key `1`, `yes` to left fire, and `no` to
+  right fire.
 
-Not there: the Super Action Controller's speed roller and its other buttons, the steering wheel, and
-the roller controller.
+## Sources
+
+- **Jay Tilton**, *"ColecoVision Controller Port"* (1998): DE-9 pinout and diode-matrix wiring.
+- Empirical checks against cartridge code (*Galaxian* for East/West bit positions, *Sewer Sam* for
+  bit 7 = `0`, *Montezuma's Revenge*, *Chuck Norris - Superkicks*, and *Video Hustler* for the exact
+  bit-swapped keypad codes).
+
+## Known gaps and guesses
+
+- Up vs Down on bits 0 and 2, and the idle state of bits 4 and 5, are marked as guesses in
+  `crates/cvemu-core/src/controller.rs`.
+- Super Action Controller (speed roller and 4 fire buttons), Driving Module (steering wheel), and
+  Roller Controller (trackball) are not yet emulated in `cvemu-core`.

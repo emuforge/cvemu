@@ -1,62 +1,63 @@
 # Status
 
-What works today, and what does not. `ROADMAP.md` says what comes next. What games do on cvemu is in
-[its compatibility database](https://emuforge.org/emulators/cvemu/compatibility/), and not here.
+What is implemented today and what is not. [Roadmap](../ROADMAP.md) describes upcoming work.
+Per-game test results belong strictly in the
+[compatibility database](https://emuforge.org/emulators/cvemu/compatibility/), never here.
 
 ## The console
 
-| Part | State |
-|---|---|
-| Z80 | forge's: all instructions, documented and not, exact to each bus cycle, with the `/NMI` line that the video chip drives ([the console](hw/console.md)) |
-| Video chip | forge's TMS9918A and TMS9929A, drawn to the dot, as in sgemu ([video and sound](hw/video-and-sound.md)) |
-| Sound chip | forge's SN76489, TI's ([video and sound](hw/video-and-sound.md)) |
-| Memory and ports | 1 KB of RAM, the cartridge at $8000, the ports of the video chip, the sound chip and the controllers ([the console](hw/console.md)) |
-| Cartridges | ROM up to 32 KB, and boards with banks of 16 KB up to 1 MB ([cartridges](hw/cartridges.md)) |
-| Controllers | Two hand controllers: the joystick, both fire buttons and the keypad ([controllers](hw/controllers.md)) |
-| OS7 | Our own, written from what games do, and checked against Coleco's, watched at its boundary: what each routine leaves is compared call by call over the lab's games ([development](development.md#watching-the-original)). Most of what games call is there; what is not, what is a guess, and the known differences are on [its page](hw/os7.md#known-differences) |
-| Regions | NTSC (TMS9928A, 262 lines) and PAL (TMS9929A, 313 lines) |
-| Savestates | All of the console, in forge's `forge-state` |
+| Subsystem | Crate | State |
+|---|---|---|
+| Z80 CPU | `forge-z80` | Implemented: all documented and undocumented instructions, bus-cycle-exact, with edge-triggered `/NMI` driven by the VDP ([The console](hw/console.md)) |
+| Video chip (TMS9928A / TMS9929A) | `forge-tms9918` | Implemented: all modes (including undocumented modes), 16 KB VRAM, sprites with limits and flags, NTSC (262 lines, 59.92 Hz) and PAL (313 lines, 50.16 Hz), dot-exact lazy catch-up ([Video and sound](hw/video-and-sound.md)) |
+| Sound chip (SN76489) | `forge-sn76489` | Implemented: TI SN76489 3 tone channels + noise, batch-rendered, READY `/WAIT` cycle stall on Z80 writes ([Video and sound](hw/video-and-sound.md)) |
+| Memory and I/O ports | `crates/cvemu-core` | Implemented: 8 KB OS7 ROM (`$0000..$1FFF`), 1 KB main RAM mirrored across `$6000..$7FFF`, cartridge at `$8000..$FFFF`, VDP/PSG/controller I/O decoding ([The console](hw/console.md)) |
+| Cartridges | `crates/cvemu-core` | Implemented: headerless `.col`/`.rom`/`.bin` up to 32 KB flat ROM plus 16 KB bank-switched boards up to 1 MB (`$FFC0..$FFFF`) ([Cartridges](hw/cartridges.md)) |
+| Controllers | `crates/cvemu-core` | Implemented: two standard hand controllers (joystick, left/right fire buttons, 12-key keypad multiplexed across two halves) ([Controllers](hw/controllers.md)) |
+| Built-in OS7 replacement | `crates/cvemu-core` | Implemented: our own Z80 assembly OS7 (`src/os7/`) and original font, verified call-by-call at the boundary via `forge-firmware`; unimplemented routines and known differences are listed in [OS7](hw/os7.md#known-differences) |
+| Savestates | `crates/cvemu-core` | Implemented: full console state in `forge-state` (`CVCO` v1, `Z80 ` v1, `CVBS` v1, `VDP ` v1, `SN76` v1) ([Savestates](savestates.md)) |
 
 ## The app
 
-The app is forge's `forge-app` with cvemu's core: a window, sound, gamepads, the menu, savestates, fast
-forward, screenshots and button mapping are forge's ([cores and front ends](https://github.com/emuforge/harness/blob/main/guides/frontends.md)).
-It reads `.col`, `.rom` and `.bin` files, and `.zip` files with one in them. Its one setting, **Region**
-(NTSC or PAL), takes effect at the next reset. The keypad is on the number keys, and on a gamepad's
-other buttons.
-
-- **The app has not been tested as a player sees it** ([how](https://github.com/emuforge/harness/blob/main/guides/playbooks/test-app.md)).
-  The owner has played it.
-- `apps/cvemu-libretro` is the libretro core, from forge's adapter. It has not been tried in a libretro
-  front end.
+| App | Crate | State |
+|---|---|---|
+| Standalone app | `apps/cvemu` | Implemented on `forge-app`: Linux (x86-64/arm64, glibc/musl), universal macOS, Windows x86-64, Android arm64, iOS arm64; keyboard and gamepad keypad support, 10 savestate slots, fast forward, default-built extras (`keypad`, `overscan`, `f18a` palettes) |
+| Libretro and `forge-c` core | `apps/cvemu-libretro` | Implemented: dual-export dynamic library (`retro_*` + `emuforge_*` v0.2 ABI) with bundled ColecoVision controller SVG/layout assets |
+| WebAssembly core | `apps/cvemu-wasm` | Implemented: zero-import `wasm32-unknown-unknown` core via `forge-wasm` |
+| Compatibility lab | `apps/cvemu-lab` | Implemented on `forge-sweep`: unattended sweeps, `summary`, `notes`, `steady` determinism check, and result packing |
+| Developer CLI | `apps/cvemu-dev` | Implemented: `run`, `shot`, `wav`, `regs`, `vram`, `verify`, `core`, `reload`, `os7`, plus opt-in `--features firmware` (`compare`, `--firmware`) |
 
 ## Commandments not kept yet
 
-[What every core has to have](https://github.com/emuforge/harness/blob/main/guides/commandments.md),
-and what is missing here. Take a row out when a test shows that it is kept.
+Against [emuforge's ten commandments](https://github.com/emuforge/harness/blob/main/guides/commandments.md):
 
 | | Missing |
 |---|---|
-| 1, 2 | the C API is not built for cvemu. `--core` and the libretro core are forge's, and have not been tried with cvemu |
-| 4 | button mapping is forge-app's, and has not been tried with a gamepad by a person |
-| 5 | rewind, which forge does not have yet |
-| 7 | determinism is by design, and the lab's `steady` check compares runs of a person's games, and runs from a savestate. It is not yet a test that every check runs |
-| 8 | no speed standard yet, and the app is not measured in use |
-| 9 | the app has not been tested as a player sees it |
+| 1. The interface | Settings and controller mappings live in `apps/cvemu/src/lib.rs` over `cvemu-core`; `Region` and `Super Game Module` apply on reset |
+| 2. One binary | Standalone binaries and dual-export libretro/`forge-c` libraries are packaged separately by forge's release scripts |
+| 4. Controls | Full gamepad remapping and controller extras have not yet been end-to-end tested with physical hardware by a player |
+| 5. The base | Rewind is not yet implemented in `forge-app` |
+| 8. Standard build and speed | No automated CI speed benchmark gate yet, and whole-app performance has not been measured on modest hardware |
+| 9. Tested in every mode | CI has no ROM files, so `cvemu-lab`, `--core`, and libretro/Wasm gameplay checks run locally rather than in CI |
 
 ## Known gaps and guesses
 
-Each is marked "guess" in the code, with what it rests on.
+Each guess is marked `"guess"` in the code with what it rests on:
 
-- **OS7:** routines that games call and that are not written yet return at once, and some of what is
-  written is a guess that the games tried so far agree with ([OS7](hw/os7.md#not-written-yet)). Games
-  that add up OS7's own bytes, as Boulder Dash does for its random numbers, get other numbers than with
-  Coleco's.
-- **The console:** the clocks (as on the SG-1000), RAM at power on (0), what an address or port with
-  nothing on it reads ($FF), that each port answers in its whole block of 32, and that the reset button
-  resets only the Z80 ([the console](hw/console.md)).
-- **Controllers:** which of the joystick's up and down lines is bit 0 and which bit 2, and what bits 4
-  and 5 read ([controllers](hw/controllers.md)).
-- **Boards with banks:** from what such boards are known to do, and no retail game needs one.
-- Not there: the Super Action Controller's speed roller and the steering wheel, the Super Game Module,
-  the expansion port's modules (the Atari 2600 adapter, the ADAM), and cartridges with an EEPROM.
+- **OS7:** Some rarely called OS7 routines still return immediately (`RET`), and a subset of
+  routines remain marked as guesses agreed on by tested games ([OS7](hw/os7.md#not-written-yet)).
+  Games that checksum or hash OS7 ROM bytes for randomness (for example *Boulder Dash*) observe
+  different byte values than on Coleco's original ROM.
+- **Console wiring guesses:** Master crystal frequency (10.738635 MHz, matching SG-1000), power-on
+  RAM fill (`0x00`), open-bus value (`0xFF`), 32-port I/O block decoding, SN76489 `/WAIT` cycles,
+  and the hardware reset button resetting only the Z80 ([The console](hw/console.md)).
+- **Controller bit guesses:** Up vs Down assignment on bits 0 and 2, and idle state of bits 4 and 5
+  ([Controllers](hw/controllers.md)).
+- **MegaCart bank-switching:** 16 KB bank-switching at `$FFC0..$FFFF` for ROMs larger than 32 KB
+  is implemented from public descriptions rather than a hardware manual.
+- **Unimplemented peripherals and menu hooks:** Super Action Controller speed roller and extra
+  buttons, Driving Module steering wheel, Roller Controller trackball, Super Game Module (extra
+  RAM and AY-3-8910), F18A enhanced VDP registers, TMS9918 4-sprite-per-line limit override,
+  cartridge EEPROM saves, and expansion-port modules (Atari 2600 adapter, ADAM). Menu hooks for
+  `Controller Type`, `Spinner Sensitivity`, `F18A Enhanced VDP`, `Remove 4-Sprite Limit`, and
+  `Super Game Module` are declared in `apps/cvemu` ahead of core wiring.

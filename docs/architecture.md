@@ -1,74 +1,96 @@
 # Architecture
 
-How cvemu is put together, and how its parts run and talk to each other. [The hardware](hw/README.md)
-has a page for each part.
+How cvemu emulates the ColecoVision in pure Rust (`crates/cvemu-core`), how its shared `forge`
+chips stay synchronized, and how the front ends and tools wrap it. [The hardware](hw/README.md)
+documents each subsystem in detail.
 
-## The parts
+## Crates and apps
 
-| Crate | What it is |
-|---|---|
-| `forge-z80` | The Zilog Z80, exact to each bus cycle. It knows no console. |
-| `forge-tms9918` | TI's TMS9918A video display processor (TMS9929A for PAL), drawn late and exact to the dot. |
-| `forge-sn76489` | The SN76489 sound chip, made in batches. |
-| `cvemu-core` | The ColecoVision: the bus, the cartridge and its board, the controllers, our OS7 (`src/os7/`, Z80 assembly, with `os7.bin` committed), and the frame. |
-| `apps/cvemu` | The app: forge's `forge-app`, told what the ColecoVision is. It is also the core that a front end of several cores takes. |
-| `apps/cvemu-libretro` | The libretro core: forge's adapter over the same core, with nothing of cvemu's own. |
-| `apps/cvemu-dev`, `apps/cvemu-lab` | Tools without a window: pictures, sound, the OS7 tracer, and the compatibility lab ([Development](development.md)). |
+Dependencies flow strictly downward from `apps/` into `crates/cvemu-core` and shared `forge` chip
+crates. `crates/cvemu-core` has `#![forbid(unsafe_code)]` and zero dependencies on front ends,
+extras, threads, host clocks, or files.
 
-The chip crates are forge's, written for sgemu, whose SG-1000 has the same three chips. `cvemu-core` has
-no window, sound device, clock or file. It takes the buttons for a frame, and gives the picture, the
-sound and its state. The same game, settings and buttons give the same output on every machine.
+| Layer | Crate / App | Owns |
+|---|---|---|
+| Shared chips (`forge`) | `forge-z80` | Bus-cycle-exact Zilog Z80 (all documented and undocumented opcodes, `/NMI` edge support, `/WAIT` states) |
+| Shared chips (`forge`) | `forge-tms9918` | TI TMS9928A (NTSC) / TMS9929A (PAL) VDP, 16 KB VRAM, dot-exact lazy catch-up |
+| Shared chips (`forge`) | `forge-sn76489` | TI SN76489 3-tone + noise PSG with READY `/WAIT` timing |
+| Core | `crates/cvemu-core` | ColecoVision bus (`bus.rs`), cartridges and bank switching (`cartridge.rs`), hand controllers (`controller.rs`), built-in OS7 (`src/os7/`), `Console` API, `forge-state` savestates, and `lab::identify` |
+| Standalone app | `apps/cvemu` | `forge-app` wrapper: region auto-detection, keyboard/gamepad keypad mapping, menu settings, default-built extras (`keypad`, `overscan`, `f18a` palettes), `--core` / `--control` modes |
+| Core library | `apps/cvemu-libretro` | Dual-export `cdylib` (`forge-libretro` + `forge-c` v0.2 ABI) over `cvemu::CORE` with ColecoVision controller assets |
+| WebAssembly | `apps/cvemu-wasm` | Zero-import `wasm32-unknown-unknown` core via `forge-wasm` over `cvemu::CORE` |
+| Compatibility lab | `apps/cvemu-lab` | Unattended sweeps, `summary`, `notes`, `steady` determinism check, and result packing via `forge-sweep` |
+| Developer CLI | `apps/cvemu-dev` | `run`, `shot`, `wav`, `regs`, `vram`, `verify`, `core`, `reload`, `os7` tracer, and opt-in `--features firmware` (`compare`) |
 
-## Time
+## Clocks and timing
 
-One crystal drives the video chip, and a third of it drives the Z80 and the sound chip (guess: as on
-the SG-1000, 10.738635 MHz; no ColecoVision document read so far says). So all time is in whole numbers
-of the crystal's clocks: a Z80 cycle is 3 of them, and a line of the video chip 684, or 228 Z80 cycles.
-A frame is 262 lines on NTSC and 313 on PAL, 59.92 and 50.16 a second. The core counts time in Z80
-cycles from power on; the video chip counts its own clocks, three for each.
+One master crystal drives the VDP, and one third of it drives the Z80 and SN76489 (guess:
+10.738635 MHz, matching Sega's SG-1000 which uses the same three chips). All timing uses exact
+integer ratios (`VDP_CLOCKS = 3` per Z80 T-state):
 
-## A frame
+| Domain | NTSC (TMS9928A) | PAL (TMS9929A) | Notes |
+|---|---|---|---|
+| Master / VDP crystal | 10.738635 MHz | 10.738635 MHz | 3 VDP input clocks per Z80 T-state |
+| Z80 CPU & SN76489 | 3.579545 MHz | 3.579545 MHz | Exact cycle counter from power-on |
+| Scanline | 228 Z80 cycles (684 VDP clocks) | 228 Z80 cycles (684 VDP clocks) | Dot-exact inside `forge-tms9918` |
+| Frame | 262 lines (59,736 Z80 cycles, ~59.92 Hz) | 313 lines (71,364 Z80 cycles, ~50.16 Hz) | `256x192` active picture (plus border via VDP) |
+| Audio sample rate | `Cv::SOUND_RATE` (PSG batch rate) | `Cv::SOUND_RATE` | Synchronized to Z80 cycle count |
 
-`Console::run_frame` runs from where the last frame ended to the end of the picture, where the video
-chip's frame flag rises. In order:
+## Subsystem interactions
 
-1. The sound of the last frame is cleared, and the controllers' buttons are set for this frame. They do
-   not change within it.
-2. **The Z80 runs whole instructions** until its cycle count reaches the frame's end. Each access names
-   the T-state that it is in, and the bus answers it (below).
-3. The video chip is caught up to the Z80's last cycle, which finishes the picture, and so is the sound
-   chip.
-4. The front end takes the picture (256 × 192 colour numbers and the palette) and the sound.
+| Pair | Interface | Who can hold up whom |
+|---|---|---|
+| Z80 <-> Memory | `$0000..$1FFF` OS7 ROM, `$2000..$5FFF` open bus (`$FF`), `$6000..$7FFF` 1 KB RAM mirrored 8x, `$8000..$FFFF` cartridge | Neither stalls; cartridge accesses at `$FFC0..$FFFF` switch 16 KB banks on ROMs > 32 KB |
+| Z80 <-> VDP | I/O block `$A0..$BF` (even = data `$BE`, odd = control/status `$BF`) | VDP catches up to `at * 3` before every port access; no `/WAIT` stall |
+| VDP <-> Z80 `/NMI` | VDP `/INT` wired directly to Z80 `/NMI` (edge-triggered) | `Bus::watch_nmi` runs before and after every control write / status read; `Bus::next_nmi` lets a halted Z80 skip straight to the next falling edge |
+| Z80 <-> SN76489 | I/O writes to `$E0..$FF` (`$FF`) | SN76489 `READY` holds Z80 `/WAIT` for `psg.write(val, at).saturating_sub(2)` cycles (30 cycles on a fresh write) |
+| Z80 <-> Controllers | Writes to `$80..$9F` select keypad half, `$C0..$DF` select joystick half; reads at `$E0..$FF` (`A1=0` P1 `$FC`, `A1=1` P2 `$FF`) | Immediate read; active-low lines with multiplexed keypad codes |
 
-## How the parts talk
+## Order of a frame
 
-- **The Z80 and memory:** OS7 at $0000 to $1FFF, 1 KB of RAM at $6000 to $7FFF, the cartridge at $8000
-  to $FFFF. An access to the cartridge can choose a bank, on a board that has them
-  ([the console](hw/console.md), [cartridges](hw/cartridges.md)).
-- **The Z80 and the video chip:** two ports, data and control, and video memory only through them. Before
-  each access, the video chip is caught up to that cycle.
-- **The video chip and the Z80's `/NMI`:** the video chip's `/INT` is wired to `/NMI`, which takes an
-  edge. The bus looks at `/INT` before and after each access that can move it, and a fall is latched,
-  so that a read of the status register that clears the flag in the same instruction does not lose it.
-  forge's Z80 asks the bus only when a fall can next come (`Bus::next_nmi`), and a halted Z80 skips to it.
-  Nothing drives the Z80's `/INT`.
-- **The Z80 and the sound chip:** a write to its port. The chip's READY holds the Z80 on `/WAIT`, as on the
-  SG-1000 (guess).
-- **The Z80 and the controllers:** a write chooses which half of both controllers answers, the joystick or
-  the keypad, and two ports read them ([controllers](hw/controllers.md)).
+`Console::run_frame` advances from the end of the previous frame to the next VDP frame boundary:
 
-## What runs late
+1. Clear the previous frame's audio buffer and latch the new frame's controller inputs for both
+   players.
+2. Step the Z80 whole instructions until its cycle count reaches the frame end. Each memory and
+   I/O access passes its exact T-state `at` to `Bus`.
+3. Catch both the VDP and SN76489 up to the frame's final Z80 cycle so the rendered `256x192`
+   picture and audio samples are complete.
+4. Return the palette-indexed picture (`0..15`) and audio samples to the front end.
 
-The video chip and the sound chip run only when the Z80 reaches them, or at the end of the frame. They
-then catch up to the cycle of that access, so what the Z80 sees is what it would see if they had run
-with it. Nothing else runs on its own.
+## What runs late and why nothing can see it
 
-## Pictures, sound and savestates
+Both `forge-tms9918` (VDP) and `forge-sn76489` (PSG) run lazily: they advance only when the Z80
+reads/writes their ports, polls `next_nmi`, finishes a frame, or saves state. Because `Bus`
+catches the target chip up to the exact access cycle `at` before servicing any read or write, and
+computes the exact future cycle of the next `/INT` falling edge (`next_nmi`), the Z80 observes the
+exact same register values, wait states, and NMI timing as if every chip stepped on every T-state.
 
-- The picture is the video chip's colour numbers, with the palette that forge's crate gives.
-- The sound is the sound chip's samples for the frame.
-- A savestate is all of the console, in forge's `forge-state`: the core's section `CVCO`, the bus's
-  `CVBS`, and the chips' own. A test fails when their layout changes, so that the version of a changed
-  section goes up. A state saved at any frame goes on the same as the run it came from.
-- **OS7 is part of the console, and not of the state:** it is in the binary. A state from a build with
-  another OS7 loads, and goes on with this build's.
+## Step-by-step walkthroughs
+
+### 1. VDP frame interrupt to Z80 `/NMI`
+
+1. A cartridge enables VDP frame interrupts (writing register 1 bit 5 to port `$BF`) and executes
+   `HALT` or runs its main loop.
+2. `forge-z80` queries `Bus::next_nmi(at)`, which asks `vdp.next_int(at * 3)` and converts the
+   predicted VDP clock up via `div_ceil(3)`. A halted Z80 jumps directly to that cycle.
+3. At the frame boundary, `Bus::nmi(at)` calls `watch_nmi(at)`. Because `/INT` transitioned from
+   high to low, `nmi_fell` latches `true` and the Z80 pushes `PC` and jumps to `$0066` in OS7.
+4. OS7's `$0066` jumps straight to the cartridge's NMI slot (`$8021`). The game's NMI handler
+   reads VDP status (`IN A,($BF)`): `Bus::input` calls `watch_nmi` *before* reading status (in
+   case `/INT` had just fallen), reads and clears the VDP frame flag, then calls `watch_nmi`
+   *after* so `nmi_low` returns to `false`, re-arming edge detection for the next frame.
+
+### 2. SN76489 write and Z80 `/WAIT`
+
+1. The game (or OS7's song engine) executes `OUT ($FF),A`.
+2. `Bus::output` decodes `port >> 5 == 7` and calls `psg_write(value, at)`.
+3. `forge-sn76489` catches audio synthesis up to cycle `at`, latches the PSG command byte, and
+   returns the number of cycles `READY` stays low (32 clocks). `Bus::psg_write` subtracts 2 cycles
+   (the Z80 samples `/WAIT` 1.5 clocks into the I/O cycle) and returns those wait states to
+   `forge-z80`, advancing the Z80's cycle counter accordingly.
+
+## Savestates
+
+Full `forge-state` envelope details, ordered section table (`CVCO`, `Z80 `, `CVBS`, `VDP `,
+`SN76`), and OS7 versioning behavior are documented in [Savestates](savestates.md).
