@@ -108,20 +108,25 @@ impl Console {
     pub fn run_frame_traced(&mut self, held: [u32; 2], seen: &mut dyn FnMut(Trace<'_>) -> Seen) {
         self.bus.psg.clear();
         self.bus.controllers.set(held);
-        self.bus.os7_reads = Some(Vec::new());
-        self.bus.ram_writes.get_or_insert_with(|| Box::new([0; 0x400]));
-        self.bus.ram_read_first.get_or_insert_with(|| Box::new([0; 0x400]));
-        self.bus.controller_reads = Some(Vec::new());
+        {
+            let trace = self.bus.trace_mut();
+            trace.os7_reads = Some(Vec::new());
+            trace.ram_writes.get_or_insert_with(|| Box::new([0; 0x400]));
+            trace.ram_read_first.get_or_insert_with(|| Box::new([0; 0x400]));
+            trace.controller_reads = Some(Vec::new());
+        }
         let until = self.bus.vdp.frame_end().div_ceil(VDP_CLOCKS);
         while self.cpu.cycles() < until {
             let from = self.cpu.pc;
             self.cpu.step(&mut self.bus);
-            let reads = self.bus.os7_reads.take().unwrap_or_default();
+            let reads =
+                self.bus.trace.as_deref_mut().and_then(|t| t.os7_reads.take()).unwrap_or_default();
             if from >= 0x2000 && !reads.is_empty() {
                 seen(Trace::Read { pc: from, addresses: &reads, cpu: &self.cpu });
             }
-            self.bus.os7_reads = Some(Vec::new());
-            if let Some(reads) = self.bus.controller_reads.as_mut()
+            self.bus.trace_mut().os7_reads = Some(Vec::new());
+            if let Some(reads) =
+                self.bus.trace.as_deref_mut().and_then(|t| t.controller_reads.as_mut())
                 && !reads.is_empty()
             {
                 for (port, joystick) in std::mem::take(reads) {
@@ -150,8 +155,11 @@ impl Console {
                 }
             }
         }
-        self.bus.os7_reads = None;
-        self.bus.controller_reads = None;
+        if let Some(trace) = self.bus.trace.as_deref_mut() {
+            trace.os7_reads = None;
+            trace.controller_reads = None;
+        }
+        self.bus.prune_trace();
         let now = self.cpu.cycles();
         self.bus.vdp.run_to(now * VDP_CLOCKS);
         self.bus.psg.run_to(now);
@@ -227,12 +235,15 @@ impl Console {
     /// **For developers:** from now on, notes each address in $0000 to $1FFF that is read as
     /// data, and not fetched as code, until [`Console::take_os7_reads`].
     pub fn note_os7_reads(&mut self) {
-        self.bus.os7_reads = Some(Vec::new());
+        self.bus.trace_mut().os7_reads = Some(Vec::new());
     }
 
     /// **For developers:** what was noted since [`Console::note_os7_reads`], which stops noting.
     pub fn take_os7_reads(&mut self) -> Vec<u16> {
-        self.bus.os7_reads.take().unwrap_or_default()
+        let reads =
+            self.bus.trace.as_deref_mut().and_then(|t| t.os7_reads.take()).unwrap_or_default();
+        self.bus.prune_trace();
+        reads
     }
 
     /// **For developers:** the VDP's 8 registers.
@@ -257,14 +268,14 @@ impl Console {
     /// [`Console::run_frame_traced`] ran, from $6000 (and the same again up to $7FFF).
     #[must_use]
     pub fn ram_writes(&self) -> Option<&[u32; 0x400]> {
-        self.bus.ram_writes.as_deref()
+        self.bus.trace.as_deref().and_then(|t| t.ram_writes.as_deref())
     }
 
     /// **For developers:** how often each byte of RAM was read before anything wrote it, in the
     /// frames that [`Console::run_frame_traced`] ran.
     #[must_use]
     pub fn ram_read_first(&self) -> Option<&[u32; 0x400]> {
-        self.bus.ram_read_first.as_deref()
+        self.bus.trace.as_deref().and_then(|t| t.ram_read_first.as_deref())
     }
 
     /// The last picture, as colour numbers for [`palette`].

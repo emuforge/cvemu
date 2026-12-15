@@ -35,6 +35,28 @@ pub const VDP_CLOCKS: u64 = 3;
 /// What nothing answers with (guess: the pull-ups' $FF; no document read so far says).
 const OPEN_BUS: u8 = 0xFF;
 
+/// Developer-only tracing buffers, kept out of line so normal runs check a single pointer.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TraceState {
+    /// Addresses in OS7 read as data (not fetched as code) since this was last emptied.
+    pub(crate) os7_reads: Option<Vec<u16>>,
+    /// How often each byte of RAM was written while tracing.
+    pub(crate) ram_writes: Option<Box<[u32; 0x400]>>,
+    /// Which bytes of RAM were read before they were first written, while tracing.
+    pub(crate) ram_read_first: Option<Box<[u32; 0x400]>>,
+    /// Controller reads since this was last emptied, and whether the joystick half was selected.
+    pub(crate) controller_reads: Option<Vec<(u8, bool)>>,
+}
+
+impl TraceState {
+    fn is_empty(&self) -> bool {
+        self.os7_reads.is_none()
+            && self.ram_writes.is_none()
+            && self.ram_read_first.is_none()
+            && self.controller_reads.is_none()
+    }
+}
+
 /// The console without its CPU.
 #[derive(Clone, Debug)]
 pub struct Bus {
@@ -49,17 +71,8 @@ pub struct Bus {
     nmi_low: bool,
     /// Whether it fell since the CPU last asked ([`forge_z80::Bus::nmi`]).
     nmi_fell: bool,
-    /// For developers ([`crate::Console::run_frame_traced`]): the addresses in OS7 that were
-    /// read as data, and not fetched as code, since this was last emptied. `None` in a normal run.
-    pub(crate) os7_reads: Option<Vec<u16>>,
-    /// For developers: how often each byte of RAM was written while tracing.
-    pub(crate) ram_writes: Option<Box<[u32; 0x400]>>,
-    /// For developers: which bytes of RAM were read before they were first written, while
-    /// tracing: what a game expects to find there.
-    pub(crate) ram_read_first: Option<Box<[u32; 0x400]>>,
-    /// For developers: the controller reads since this was last emptied, and the half that each
-    /// read (true: the joystick).
-    pub(crate) controller_reads: Option<Vec<(u8, bool)>>,
+    /// For developers ([`crate::Console::run_frame_traced`]): `None` in every normal run.
+    pub(crate) trace: Option<Box<TraceState>>,
 }
 
 impl Bus {
@@ -74,10 +87,53 @@ impl Bus {
             controllers: Controllers::default(),
             nmi_low: false,
             nmi_fell: false,
-            os7_reads: None,
-            ram_writes: None,
-            ram_read_first: None,
-            controller_reads: None,
+            trace: None,
+        }
+    }
+
+    pub(crate) fn trace_mut(&mut self) -> &mut TraceState {
+        self.trace.get_or_insert_with(|| Box::new(TraceState::default()))
+    }
+
+    pub(crate) fn prune_trace(&mut self) {
+        if self.trace.as_deref().is_some_and(TraceState::is_empty) {
+            self.trace = None;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn trace_os7_read(&mut self, address: u16) {
+        if let Some(reads) = self.trace.as_deref_mut().and_then(|t| t.os7_reads.as_mut()) {
+            reads.push(address);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn trace_ram_read(&mut self, at: usize) {
+        if let Some(trace) = self.trace.as_deref_mut()
+            && let (Some(first), Some(writes)) = (&mut trace.ram_read_first, &trace.ram_writes)
+            && writes[at] == 0
+        {
+            first[at] += 1;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn trace_ram_write(&mut self, at: usize) {
+        if let Some(writes) = self.trace.as_deref_mut().and_then(|t| t.ram_writes.as_mut()) {
+            writes[at] += 1;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn trace_controller_read(&mut self, port: u8) {
+        let joystick = self.controllers.half() == Half::Joystick;
+        if let Some(reads) = self.trace.as_deref_mut().and_then(|t| t.controller_reads.as_mut()) {
+            reads.push((port, joystick));
         }
     }
 
@@ -91,7 +147,7 @@ impl Bus {
 
     pub(crate) fn memory(&self, address: u16) -> u8 {
         match address >> 13 {
-            0 => self.os7[usize::from(address)],
+            0 => self.os7[usize::from(address & 0x1FFF)],
             1..=2 => OPEN_BUS,
             3 => self.ram[usize::from(address) & 0x3FF],
             _ => self.cartridge.read(address),
@@ -107,39 +163,45 @@ impl Bus {
 }
 
 impl forge_z80::Bus for Bus {
+    #[inline]
     fn fetch(&mut self, address: u16, _at: u64) -> u8 {
-        if address >= 0x8000 {
-            return self.cartridge.access(address);
+        match address >> 13 {
+            4.. => self.cartridge.access(address),
+            0 => self.os7[usize::from(address & 0x1FFF)],
+            3 => self.ram[usize::from(address) & 0x3FF],
+            _ => OPEN_BUS,
         }
-        self.memory(address)
     }
 
+    #[inline]
     fn read(&mut self, address: u16, _at: u64) -> u8 {
-        if address >= 0x8000 {
-            return self.cartridge.access(address);
-        }
-        if address < 0x2000
-            && let Some(reads) = &mut self.os7_reads
-        {
-            reads.push(address);
-        }
-        if address >> 13 == 3
-            && let (Some(first), Some(writes)) = (&mut self.ram_read_first, &self.ram_writes)
-        {
-            let at = usize::from(address) & 0x3FF;
-            if writes[at] == 0 {
-                first[at] += 1;
+        match address >> 13 {
+            4.. => self.cartridge.access(address),
+            3 => {
+                let at = usize::from(address) & 0x3FF;
+                if self.trace.is_some() {
+                    self.trace_ram_read(at);
+                }
+                self.ram[at]
             }
+            0 => {
+                if self.trace.is_some() {
+                    self.trace_os7_read(address);
+                }
+                self.os7[usize::from(address & 0x1FFF)]
+            }
+            _ => OPEN_BUS,
         }
-        self.memory(address)
     }
 
+    #[inline]
     fn write(&mut self, address: u16, value: u8, _at: u64) {
         match address >> 13 {
             3 => {
-                self.ram[usize::from(address) & 0x3FF] = value;
-                if let Some(writes) = &mut self.ram_writes {
-                    writes[usize::from(address) & 0x3FF] += 1;
+                let at = usize::from(address) & 0x3FF;
+                self.ram[at] = value;
+                if self.trace.is_some() {
+                    self.trace_ram_write(at);
                 }
             }
             4.. => {
@@ -160,8 +222,8 @@ impl forge_z80::Bus for Bus {
                 status
             }
             7 => {
-                if let Some(reads) = &mut self.controller_reads {
-                    reads.push((port, self.controllers.half() == Half::Joystick));
+                if self.trace.is_some() {
+                    self.trace_controller_read(port);
                 }
                 self.controllers.read(usize::from(port >> 1 & 1))
             }
@@ -286,5 +348,42 @@ mod tests {
         let next = bus.next_nmi(0);
         bus.input(0xBF, next + 10);
         assert!(bus.nmi(next + 20));
+    }
+
+    #[test]
+    fn bus_tracing_records_os7_ram_and_controller_accesses_and_prunes_cleanly() {
+        let mut bus = bus();
+        assert!(bus.trace.is_none());
+        {
+            let trace = bus.trace_mut();
+            trace.os7_reads = Some(Vec::new());
+            trace.ram_writes = Some(Box::new([0; 0x400]));
+            trace.ram_read_first = Some(Box::new([0; 0x400]));
+            trace.controller_reads = Some(Vec::new());
+        }
+        // Fetch of OS7 does not log as a data read; read does.
+        let _ = bus.fetch(0x0010, 0);
+        let _ = bus.read(0x0020, 0);
+        // Read RAM $6005 before write, then write $7005 (same mirrored byte), then read $6005.
+        let _ = bus.read(0x6005, 0);
+        bus.write(0x7005, 0xAB, 0);
+        let _ = bus.read(0x6005, 0);
+        // Controller read logs port and selected half.
+        bus.output(0xC0, 0, 0);
+        let _ = bus.input(0xFC, 0);
+
+        let trace = bus.trace.as_deref().unwrap();
+        assert_eq!(trace.os7_reads.as_deref(), Some(&[0x0020][..]));
+        assert_eq!(trace.ram_read_first.as_deref().unwrap()[5], 1);
+        assert_eq!(trace.ram_writes.as_deref().unwrap()[5], 1);
+        assert_eq!(trace.controller_reads.as_deref(), Some(&[(0xFC, true)][..]));
+
+        let trace = bus.trace.as_deref_mut().unwrap();
+        trace.os7_reads = None;
+        trace.ram_writes = None;
+        trace.ram_read_first = None;
+        trace.controller_reads = None;
+        bus.prune_trace();
+        assert!(bus.trace.is_none());
     }
 }
