@@ -143,7 +143,7 @@ impl forge_z80::Bus for Bus {
                 }
             }
             4.. => {
-                self.cartridge.access(address);
+                self.cartridge.write(address);
             }
             _ => {}
         }
@@ -218,6 +218,7 @@ impl Stateful for Bus {
         io.section(*b"CVBS", 1, |io, _| {
             self.ram.state(io);
             self.cartridge.bank.state(io);
+            self.cartridge.sync_bank();
             self.vdp.state(io);
             self.psg.state(io);
             self.controllers.state(io);
