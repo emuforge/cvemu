@@ -19,6 +19,7 @@ at `main`. Per-game test results live in the
 ## Design
 
 - **[Architecture](architecture.md)**: crates, clocks, memory/port maps, subsystem interactions, `/NMI` edge handling, and walkthroughs.
+- **[Performance](performance.md)**: bit-exact optimization rounds, invariant proofs, verification, and measured frame times.
 - **[Savestates](savestates.md)**: `forge-state` file envelope, ordered section table (`CVCO`, `Z80 `, `CVBS`, `VDP `, `SN76`), and compatibility rules.
 - **[How it was made](how-it-was-made.md)**: owner decisions, agent work, how our OS7 was constructed and boundary-verified, and caveats.
 

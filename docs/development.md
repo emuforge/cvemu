@@ -74,7 +74,8 @@ bytes into an in-memory copy of our OS7 without reassembling.
 4. **Implement and compare** across games using `tools/os7-compare.sh FOLDER OUT -- "Game" ...`
    and update `docs/hw/os7.md` in the same commit.
 
-Other `cvemu-dev` commands used for benchmarking, determinism, and `forge/tools/builds.py`:
+Other `cvemu-dev` commands used for benchmarking, determinism, and `forge/tools/builds.py`
+([Performance](performance.md)):
 
 ```sh
 cvemu-dev run GAME.zip --frames 600
