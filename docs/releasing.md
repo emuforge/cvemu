@@ -44,7 +44,7 @@ Published files (with `<prefix>` = `cvemu-<commit>` on `main` or `cvemu` on a st
 Every published artifact carries a GitHub build provenance attestation verifiable with:
 
 ```sh
-gh attestation verify <file> --repo emuforge/cvemu
+gh attestation verify <file> --repo emuforge/cvemu --signer-repo emuforge/forge
 ```
 
 `cvemu --version` prints the version and commit the binary was built from.
