@@ -22,7 +22,7 @@ Per-game test results belong strictly in the
 | App | Crate | State |
 |---|---|---|
 | Standalone app | `apps/cvemu` | Implemented on `forge-app`: Linux (x86-64/arm64, glibc/musl), universal macOS, Windows x86-64, Android arm64, iOS arm64; keyboard and gamepad keypad support, 10 savestate slots, fast forward, default-built extras (`keypad`, `overscan`, `f18a` palettes) |
-| Libretro and `forge-c` core | `apps/cvemu-libretro` | Implemented: dual-export dynamic library (`retro_*` + `emuforge_*` v0.2 ABI) with bundled ColecoVision controller SVG/layout assets |
+| Libretro and `forge-c` core | `apps/cvemu-libretro` | Implemented: dual-export dynamic library (`retro_*` + `forge-c` C ABI `emuforge_*`) with bundled ColecoVision controller SVG/layout assets |
 | WebAssembly core | `apps/cvemu-wasm` | Implemented: zero-import `wasm32-unknown-unknown` core via `forge-wasm` |
 | Compatibility lab | `apps/cvemu-lab` | Implemented on `forge-sweep`: unattended sweeps, `summary`, `notes`, `steady` determinism check, and result packing |
 | Developer CLI | `apps/cvemu-dev` | Implemented: `run`, `shot`, `wav`, `regs`, `vram`, `verify`, `core`, `reload`, `os7`, plus opt-in `--features firmware` (`compare`, `--firmware`) |

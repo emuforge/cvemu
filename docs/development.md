@@ -10,7 +10,7 @@ cvemu targets the Rust toolchain in `rust-toolchain.toml` (Rust `1.90`, edition 
 cargo build --release
 cargo test --workspace
 ./tools/check.sh          # everything CI runs; run before every push
-./tools/check.sh clippy   # single stages: format, clippy, tests, licenses, markdown
+./tools/check.sh clippy   # single stages: format, clippy, tests, bins, licenses, markdown
 ```
 
 `tools/check.sh` requires `cargo-deny` and `forge-docs`:
